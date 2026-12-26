@@ -62,13 +62,22 @@ public class Main {
   /** Blacklist of backend capabilities. It contains all items, which are not needed for CLI usage. */
   private static final Set<BackendCapability> disabledBackendCapabilities = Set.of(
       BackendCapability.EMBEDDED_SERVER,
-      BackendCapability.FLIGHT_RECORDER,
+      BackendCapability.PROMOTIONAL_CAMPAIGNS,
       BackendCapability.ISSUE_STREAMING,
       BackendCapability.TELEMETRY,
       BackendCapability.GESSIE_TELEMETRY,
       BackendCapability.MONITORING,
       BackendCapability.SMART_NOTIFICATIONS,
       BackendCapability.SERVER_SENT_EVENTS
+  );
+
+  /** Languages, which are not enabled in the backend. */
+  private static final Set<Language> disabledLanguages = Set.of(
+      // VBNET causes the analysis to fail due to missing Spring bean (this is caused by implementation of SLCORE-1898)
+      Language.VBNET,
+      // IPYTHON makes the backend load standalone analyzers even in connected mode. It downloads them (e.g. C/C++) in the background and the download fails, when the application is closed.
+      // The backend takes IPYTHON rules only from embedded analyzers, which are not available in CLI, so there are no rules to lose.
+      Language.IPYTHON
   );
 
   /**
@@ -147,8 +156,7 @@ public class Main {
         getSonarLintHome().resolve("work"),
         null,
         null,
-        // VBNET causes the analysis to fail due to missing Spring bean (this is caused by implementation of SLCORE-1898)
-        new HashSet<>(Arrays.stream(Language.values()).filter(lang -> lang != Language.VBNET).toList()),
+        new HashSet<>(Arrays.stream(Language.values()).filter(lang -> !disabledLanguages.contains(lang)).toList()),
         null,
         null,
         sonarQubeConnection == null ? null : List.of(sonarQubeConnection),
@@ -185,7 +193,7 @@ public class Main {
     var storageService = initializer.getInitializedApplicationContext().getBean(StorageService.class);
     var analyzerStorage = storageService.connection(getConnectionId()).project(configuration.projectKey()).analyzerConfiguration();
     var analyzerConfig = analyzerStorage.read();
-    var settings = new MapSettings(analyzerConfig.getSettings().getAll());
+    var settings = new MapSettings(analyzerConfig.getSettings());
     exclusionFilters = new ServerFileExclusions(settings.asConfig());
     exclusionFilters.prepare();
   }

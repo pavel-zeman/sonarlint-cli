@@ -8,9 +8,10 @@
     <properties>
         <maven.compiler.source>21</maven.compiler.source>
         <maven.compiler.target>21</maven.compiler.target>
-        <sonarlint.core.version>10.40.0.84108</sonarlint.core.version>
+        <!-- Last version using sonar-plugin-api 13.4. Newer API versions (13.6+) are not compatible with older server analyzers, e.g. sonar-javascript-plugin 11.4.1 -->
+        <sonarlint.core.version>11.10.1.86404</sonarlint.core.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-        <junit.jupiter.version>5.10.2</junit.jupiter.version>
+        <junit.jupiter.version>6.1.3</junit.jupiter.version>
     </properties>
     <dependencies>
         <!-- SonarLint Core API -->
@@ -30,7 +31,7 @@
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-jar-plugin</artifactId>
-                <version>3.5.0</version>
+                <version>3.5.1</version>
                 <configuration>
                     <archive>
                         <manifest>
@@ -45,7 +46,7 @@
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-shade-plugin</artifactId>
-                <version>3.6.1</version>
+                <version>3.6.2</version>
                 <executions>
                     <execution>
                         <phase>package</phase>

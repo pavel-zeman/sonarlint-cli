@@ -14,8 +14,6 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import org.jetbrains.annotations.NotNull;
-import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.sonarsource.sonarlint.core.commons.log.LogOutput;
@@ -113,7 +111,7 @@ public class SonarLintCliRpcClient implements SonarLintRpcClient, LogOutput {
    * Implementation of {@link LogOutput} interface.
    */
   @Override
-  public void log(@Nullable String formattedMessage, Level level, @Nullable String stacktrace) {
+  public void log(String formattedMessage, Level level, String stacktrace) {
     log(new LogParams(LogLevel.valueOf(level.name()), formattedMessage, null, stacktrace, Instant.now()));
   }
 
@@ -170,12 +168,12 @@ public class SonarLintCliRpcClient implements SonarLintRpcClient, LogOutput {
   }
 
   @Override
-  public CompletableFuture<GetCredentialsResponse> getCredentials(@NotNull GetCredentialsParams params) {
+  public CompletableFuture<GetCredentialsResponse> getCredentials(GetCredentialsParams params) {
     return getCompletedFuture(new GetCredentialsResponse(new TokenDto(token)));
   }
 
   @Override
-  public CompletableFuture<SelectProxiesResponse> selectProxies(@NotNull SelectProxiesParams params) {
+  public CompletableFuture<SelectProxiesResponse> selectProxies(SelectProxiesParams params) {
     return getCompletedFuture(new SelectProxiesResponse(List.of()));
   }
 
@@ -185,12 +183,12 @@ public class SonarLintCliRpcClient implements SonarLintRpcClient, LogOutput {
   }
 
   @Override
-  public CompletableFuture<GetBaseDirResponse> getBaseDir(@NotNull GetBaseDirParams params) {
+  public CompletableFuture<GetBaseDirResponse> getBaseDir(GetBaseDirParams params) {
     return getCompletedFuture(new GetBaseDirResponse(Path.of(projectBaseDir)));
   }
 
   @Override
-  public CompletableFuture<ListFilesResponse> listFiles(@NotNull ListFilesParams params) {
+  public CompletableFuture<ListFilesResponse> listFiles(ListFilesParams params) {
     // Return empty list here, we will add the files later
     return getCompletedFuture(new ListFilesResponse(Collections.emptyList()));
   }
@@ -201,7 +199,7 @@ public class SonarLintCliRpcClient implements SonarLintRpcClient, LogOutput {
   }
 
   @Override
-  public CompletableFuture<GetInferredAnalysisPropertiesResponse> getInferredAnalysisProperties(@NotNull GetInferredAnalysisPropertiesParams params) {
+  public CompletableFuture<GetInferredAnalysisPropertiesResponse> getInferredAnalysisProperties(GetInferredAnalysisPropertiesParams params) {
     return getCompletedFuture(new GetInferredAnalysisPropertiesResponse(Map.of()));
   }
 
@@ -244,34 +242,34 @@ public class SonarLintCliRpcClient implements SonarLintRpcClient, LogOutput {
   }
 
   @Override
-  public void suggestBinding(@NotNull SuggestBindingParams params) {
+  public void suggestBinding(SuggestBindingParams params) {
     throw new UnsupportedOperationException();
   }
 
   @Override
-  public void suggestConnection(@NotNull SuggestConnectionParams params) {
-    throw new UnsupportedOperationException();
-
-  }
-
-  @Override
-  public void openUrlInBrowser(@NotNull OpenUrlInBrowserParams params) {
+  public void suggestConnection(SuggestConnectionParams params) {
     throw new UnsupportedOperationException();
 
   }
 
   @Override
-  public void showMessage(@NotNull ShowMessageParams params) {
+  public void openUrlInBrowser(OpenUrlInBrowserParams params) {
+    throw new UnsupportedOperationException();
+
+  }
+
+  @Override
+  public void showMessage(ShowMessageParams params) {
     throw new UnsupportedOperationException();
   }
 
   @Override
-  public void showSoonUnsupportedMessage(@NotNull ShowSoonUnsupportedMessageParams params) {
+  public void showSoonUnsupportedMessage(ShowSoonUnsupportedMessageParams params) {
     throw new UnsupportedOperationException();
   }
 
   @Override
-  public void showSmartNotification(@NotNull ShowSmartNotificationParams params) {
+  public void showSmartNotification(ShowSmartNotificationParams params) {
     throw new UnsupportedOperationException();
   }
 
@@ -281,22 +279,22 @@ public class SonarLintCliRpcClient implements SonarLintRpcClient, LogOutput {
   }
 
   @Override
-  public void showHotspot(@NotNull ShowHotspotParams params) {
+  public void showHotspot(ShowHotspotParams params) {
     throw new UnsupportedOperationException();
   }
 
   @Override
-  public void showIssue(@NotNull ShowIssueParams params) {
+  public void showIssue(ShowIssueParams params) {
     throw new UnsupportedOperationException();
   }
 
   @Override
-  public CompletableFuture<AssistCreatingConnectionResponse> assistCreatingConnection(@NotNull AssistCreatingConnectionParams params) {
+  public CompletableFuture<AssistCreatingConnectionResponse> assistCreatingConnection(AssistCreatingConnectionParams params) {
     throw new UnsupportedOperationException();
   }
 
   @Override
-  public CompletableFuture<AssistBindingResponse> assistBinding(@NotNull AssistBindingParams params) {
+  public CompletableFuture<AssistBindingResponse> assistBinding(AssistBindingParams params) {
     throw new UnsupportedOperationException();
   }
 
@@ -306,41 +304,41 @@ public class SonarLintCliRpcClient implements SonarLintRpcClient, LogOutput {
   }
 
   @Override
-  public CompletableFuture<GetProxyPasswordAuthenticationResponse> getProxyPasswordAuthentication(@NotNull GetProxyPasswordAuthenticationParams params) {
+  public CompletableFuture<GetProxyPasswordAuthenticationResponse> getProxyPasswordAuthentication(GetProxyPasswordAuthenticationParams params) {
     throw new UnsupportedOperationException();
   }
 
   @Override
-  public CompletableFuture<CheckServerTrustedResponse> checkServerTrusted(@NotNull CheckServerTrustedParams params) {
+  public CompletableFuture<CheckServerTrustedResponse> checkServerTrusted(CheckServerTrustedParams params) {
     return getCompletedFuture(new CheckServerTrustedResponse(true));
   }
 
   @Override
-  public void didReceiveServerHotspotEvent(@NotNull DidReceiveServerHotspotEvent params) {
+  public void didReceiveServerHotspotEvent(DidReceiveServerHotspotEvent params) {
     throw new UnsupportedOperationException();
   }
 
   @Override
-  public void didChangeMatchedSonarProjectBranch(@NotNull DidChangeMatchedSonarProjectBranchParams params) {
+  public void didChangeMatchedSonarProjectBranch(DidChangeMatchedSonarProjectBranchParams params) {
     throw new UnsupportedOperationException();
   }
   @Override
-  public void didChangeTaintVulnerabilities(@NotNull DidChangeTaintVulnerabilitiesParams params) {
-    throw new UnsupportedOperationException();
-  }
-
-  @Override
-  public void didChangeDependencyRisks(@NotNull DidChangeDependencyRisksParams params) {
+  public void didChangeTaintVulnerabilities(DidChangeTaintVulnerabilitiesParams params) {
     throw new UnsupportedOperationException();
   }
 
   @Override
-  public void noBindingSuggestionFound(@NotNull NoBindingSuggestionFoundParams params) {
+  public void didChangeDependencyRisks(DidChangeDependencyRisksParams params) {
     throw new UnsupportedOperationException();
   }
 
   @Override
-  public CompletableFuture<GetFileExclusionsResponse> getFileExclusions(@NotNull GetFileExclusionsParams params) {
+  public void noBindingSuggestionFound(NoBindingSuggestionFoundParams params) {
+    throw new UnsupportedOperationException();
+  }
+
+  @Override
+  public CompletableFuture<GetFileExclusionsResponse> getFileExclusions(GetFileExclusionsParams params) {
     throw new UnsupportedOperationException();
   }
 }
