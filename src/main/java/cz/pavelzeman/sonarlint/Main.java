@@ -1,6 +1,6 @@
 package cz.pavelzeman.sonarlint;
 
-import cz.pavelzeman.sonarlint.reporter.TeamCity;
+import cz.pavelzeman.sonarlint.reporter.ReporterType;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
@@ -11,9 +11,11 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Properties;
 import java.util.Set;
 import java.util.jar.Manifest;
+import java.util.stream.Collectors;
 import org.sonar.api.batch.fs.InputFile;
 import org.sonar.api.batch.fs.InputFile.Type;
 import org.sonarsource.sonarlint.core.ConfigurationService;
@@ -299,21 +301,42 @@ public class Main {
     sonarLintLogger.setLevel(configuration.logLevel());
   }
 
-  private void run(String... args) throws Exception {
-    if (args.length != 1) {
-      System.err.printf("Usage: java -jar %s <path to sonar-project.properties>", getJarName());
+  /**
+   * Parses command line arguments. If they are invalid, prints usage and exits.
+   *
+   * @param args command line arguments
+   * @return Parsed arguments.
+   */
+  private CommandLineArguments parseArguments(String... args) {
+    CommandLineArguments result = null;
+    try {
+      result = CommandLineArguments.parse(System.getenv(), args);
+    } catch (IllegalArgumentException e) {
+      var reporters = Arrays.stream(ReporterType.values()).map(type -> type.name().toLowerCase(Locale.ROOT)).collect(Collectors.joining("|"));
+      System.err.println(e.getMessage());
+      System.err.printf("Usage: java -jar %s [%s<%s>] <path to sonar-project.properties>%n", getJarName(), CommandLineArguments.REPORTER_OPTION, reporters);
       System.exit(1);
     }
-    parseConfiguration(args[0]);
+    return result;
+  }
+
+  private void run(String... args) throws Exception {
+    var arguments = parseArguments(args);
+    var reportOutput = System.out;
+    // Standard output must contain only the report. Logs go to standard error output (see logback.xml), but libraries can also write to standard output directly, so it is redirected.
+    System.setOut(System.err);
+    parseConfiguration(arguments.configurationFile());
     client = new SonarLintCliRpcClient(configuration.projectBaseDir(), configuration.token());
     initializeLogging();
     synchronizeConfiguration();
     getInputFiles();
     analyze();
-    new TeamCity(initializer.getInitializedApplicationContext().getBean(RulesRepository.class), configuration).reportIssues(client.getIssues());
+    var rulesRepository = initializer.getInitializedApplicationContext().getBean(RulesRepository.class);
+    arguments.reporterType().createReporter(rulesRepository, configuration, reportOutput).reportIssues(client.getIssues());
     initializer.close();
   }
 
+  @SuppressWarnings("java:S4507") // Stacktrace is printed intentionally to show error details
   public static void main(String... args) {
     try {
       new Main().run(args);

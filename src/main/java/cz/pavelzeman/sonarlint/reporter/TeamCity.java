@@ -1,37 +1,28 @@
 package cz.pavelzeman.sonarlint.reporter;
 
 import cz.pavelzeman.sonarlint.Configuration;
-import cz.pavelzeman.sonarlint.SonarLintException;
+import java.io.PrintStream;
 import java.net.URI;
 import java.nio.file.Path;
 import java.util.Collection;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.sonarsource.sonarlint.core.repository.rules.RulesRepository;
-import org.sonarsource.sonarlint.core.rpc.protocol.backend.rules.ImpactDto;
 import org.sonarsource.sonarlint.core.rpc.protocol.client.issue.RaisedFindingDto;
-import org.sonarsource.sonarlint.core.rpc.protocol.common.ImpactSeverity;
 import org.sonarsource.sonarlint.core.rpc.protocol.common.IssueSeverity;
 import org.springframework.util.StringUtils;
 
 /**
  * Reporter for TeamCity CI server.
  */
-@SuppressWarnings("java:S106") // Report is generated to standard output, so using standard output is necessary
-public class TeamCity {
-
-  private final RulesRepository rulesRepository;
-
-  private final Configuration configuration;
+public class TeamCity extends Reporter {
 
   /** Set of all violated rules indexed by rule key (e.g. javascript:S1234). */
   private final Set<String> ruleSet;
 
-  public TeamCity(RulesRepository rulesRepository, Configuration configuration) {
-    this.rulesRepository = rulesRepository;
-    this.configuration = configuration;
+  public TeamCity(RulesRepository rulesRepository, Configuration configuration, PrintStream output) {
+    super(rulesRepository, configuration, output);
     ruleSet = new HashSet<>();
   }
 
@@ -55,32 +46,12 @@ public class TeamCity {
   }
 
   /**
-   * Converts severity returned by Sonarlint to TeamCity severity.
+   * Converts issue severity to TeamCity severity.
    *
-   * @param severity severity in standard experience mode
-   * @param impacts list of impacts in MQR mode
+   * @param severity issue severity
    * @return TeamCity severity.
    */
-  private String getSeverity(IssueSeverity severity, List<ImpactDto> impacts) {
-    if (impacts != null) {
-      // Convert maximum impact severity to issue severity
-      var maxImpactSeverity = ImpactSeverity.INFO;
-      for (var impact : impacts) {
-        if (impact.getImpactSeverity().ordinal() > maxImpactSeverity.ordinal()) {
-          maxImpactSeverity = impact.getImpactSeverity();
-        }
-      }
-      severity = switch (maxImpactSeverity) {
-        case BLOCKER -> IssueSeverity.BLOCKER;
-        case HIGH -> IssueSeverity.CRITICAL;
-        case MEDIUM -> IssueSeverity.MAJOR;
-        case LOW -> IssueSeverity.MINOR;
-        case INFO -> IssueSeverity.INFO;
-      };
-    }
-    if (severity == null) {
-      throw new SonarLintException("Invalid issue severity (null)");
-    }
+  private String convertSeverity(IssueSeverity severity) {
     return switch (severity) {
       case BLOCKER, CRITICAL -> "ERROR";
       case MAJOR -> "WARNING";
@@ -88,17 +59,10 @@ public class TeamCity {
     };
   }
 
-  /**
-   * Outputs issues to standard output.
-   *
-   * @param issues map of issues
-   */
+  @Override
   public void reportIssues(Map<URI, Collection<RaisedFindingDto>> issues) {
-    var rootPath = Path.of(configuration.projectBaseDir());
     for (var issueEntry : issues.entrySet()) {
-      var fileUri = issueEntry.getKey();
-      var absoluteFilePath = Path.of(fileUri);
-      var relativeFilePath = rootPath.relativize(absoluteFilePath);
+      var relativeFilePath = getRelativeFilePath(issueEntry.getKey());
       for (var issue : issueEntry.getValue()) {
         reportIssue(issue, relativeFilePath);
       }
@@ -111,9 +75,8 @@ public class TeamCity {
     if (!ruleSet.contains(ruleKey)) {
       // Each rule must be output exactly once
       ruleSet.add(ruleKey);
-      @SuppressWarnings({"java:S3655", "OptionalGetWithoutIsPresent"}) // We know that the rule is present, because the issue refers to it
-      var rule = rulesRepository.getRule(configuration.host(), ruleKey).get();
-      System.out.printf("##teamcity[inspectionType id='%s' name='%s' description='%s' category='%s']%n",
+      var rule = getRule(ruleKey);
+      output.printf("##teamcity[inspectionType id='%s' name='%s' description='%s' category='%s']%n",
           ruleKey,
           escapeString(ruleKey + " - " + rule.getName()),
           // Description is mandatory, so use name as description, if name is not available
@@ -122,13 +85,12 @@ public class TeamCity {
       );
     }
     // Output the issue itself
-    var severityMode = issue.getSeverityMode();
-    System.out.printf("##teamcity[inspection typeId='%s' message='%s' file='%s' line='%d' severity='%s']%n",
+    output.printf("##teamcity[inspection typeId='%s' message='%s' file='%s' line='%d' severity='%s']%n",
         ruleKey,
         escapeString(issue.getPrimaryMessage()),
-        relativeFilePath,
+        escapeString(relativeFilePath.toString()),
         issue.getTextRange() == null ? 0 : issue.getTextRange().getStartLine(),
-        getSeverity(severityMode.isLeft() ? severityMode.getLeft().getSeverity() : null, severityMode.isRight() ? severityMode.getRight().getImpacts() : null)
+        convertSeverity(getIssueSeverity(issue))
     );
   }
 }

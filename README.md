@@ -1,17 +1,17 @@
 # SonarLint CLI [![Build](https://github.com/pavel-zeman/sonarlint-cli/actions/workflows/maven.yml/badge.svg?branch=main)](https://github.com/pavel-zeman/sonarlint-cli/actions/workflows/maven.yml)
 
-A command-line utility to run [SonarLint](https://www.sonarsource.com/products/sonarqube/ide/) analysis using configuration from SonarQube or SonarCloud server, with output in [TeamCity](https://www.jetbrains.com/teamcity/) inspection format. The functionality is similar to [sonarlint-cli](https://github.com/SonarSource/sonarlint-cli), which is now deprecated as explained by a SonarQube representative in [this discussion](https://groups.google.com/g/sonarqube/c/WlALjVzp-OE/m/Ev3QpnaOBAAJ).
+A command-line utility to run [SonarLint](https://www.sonarsource.com/products/sonarqube/ide/) analysis using configuration from SonarQube or SonarCloud server, with output in JSON or [TeamCity](https://www.jetbrains.com/teamcity/) inspection format. The functionality is similar to [sonarlint-cli](https://github.com/SonarSource/sonarlint-cli), which is now deprecated as explained by a SonarQube representative in [this discussion](https://groups.google.com/g/sonarqube/c/WlALjVzp-OE/m/Ev3QpnaOBAAJ).
 
 
 ## Motivation
 SonarLint is a popular static code analysis tool integrated into several IDEs. It automatically inspects code based on configurations defined typically by SonarQube/SonarCloud server.
 However, there is currently no way, how to run SonarLint analysis from command line, which is useful especially in CI/CD pipelines.
-This project fills that gap by providing a CLI tool that fetches configuration from SonarQube/SonarCloud server, runs SonarLint analysis and outputs results in a format compatible with TeamCity CI/CD tool.
+This project fills that gap by providing a CLI tool that fetches configuration from SonarQube/SonarCloud server, runs SonarLint analysis and outputs results in JSON or in a format compatible with TeamCity CI/CD tool.
 
 ## Features
 - Fetches analysis configuration from SonarQube/SonarCloud server
 - Supports authentication via token
-- Outputs issues in TeamCity-compatible format for CI integration
+- Outputs issues in JSON or in TeamCity-compatible format for CI integration
 - Reads configuration from a `.properties` file (compatible with SonarQube/SonarCloud)
 
 ## Prerequisites
@@ -59,15 +59,62 @@ If there is a conflict, i.e. a property value is set in multiple ways, the prece
 ## Usage
 The tool is distributed as a single JAR file, which can be run as follows:
 ```sh
-java -jar sonarlint-cli-<version>.jar <path to properties file>
+java -jar sonarlint-cli-<version>.jar [--reporter=<json|teamcity>] <path to properties file>
 ```
 
 Example:
 ```sh
-java -jar sonarlint-cli-1.0.0.jar sonar-project.properties
+java -jar sonarlint-cli-1.1.0.jar --reporter=json sonar-project.properties > report.json
 ```
 
-Identified issues are printed to standard output in TeamCity inspection format, suitable for integration with TeamCity CI. 
+Identified issues are printed to standard output in the format selected by the `--reporter` option:
+
+| Reporter   | Description                                                            |
+|------------|------------------------------------------------------------------------|
+| `json`     | Single JSON document encoded in UTF-8.                                 |
+| `teamcity` | TeamCity inspection format, suitable for integration with TeamCity CI. |
+
+Logs are always printed to standard error output.
+
+If the option is not used, the default reporter is `teamcity`, when the tool runs under TeamCity (i.e. the `TEAMCITY_VERSION` environment variable is set), and `json` otherwise.
+
+### JSON format
+```json
+{
+  "files": [
+    {
+      "path": "src/demo.js",
+      "issues": [
+        {
+          "ruleKey": "javascript:S1481",
+          "severity": "MINOR",
+          "message": "Remove the declaration of the unused 'a' variable.",
+          "textRange": {
+            "startLine": 1,
+            "startLineOffset": 6,
+            "endLine": 1,
+            "endLineOffset": 7
+          }
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "key": "javascript:S1481",
+      "name": "Unused local variables and functions should be removed",
+      "description": "<p>...</p>",
+      "type": "CODE_SMELL"
+    }
+  ]
+}
+```
+
+- `files` contains only files with at least one issue.
+- `path` is relative to `sonar.projectBaseDir` and always uses `/` as a separator.
+- `severity` is one of `BLOCKER`, `CRITICAL`, `MAJOR`, `MINOR`, `INFO`. If the server uses the Multi-Quality Rule mode, it is derived from the highest impact severity.
+- `textRange` is missing, if the issue is related to the whole file.
+- `rules` contains each violated rule exactly once. `description` is missing, if it is not available.
 
 ## Local configuration cache
 When starting up, the tool creates a local cache directory `.sonarlint-cli` in the user's home directory. 
@@ -75,7 +122,7 @@ This cache is used to store configuration and analyzer binaries downloaded from 
 If you delete the cache directory, it will be automatically recreated on the next run.
 
 ## Limitations
-- Output is tailored for TeamCity (contact me, if you need other formats)
+- Only JSON and TeamCity output formats are supported (contact me, if you need other formats)
 - Only server-based configuration is supported (no local rule configuration)
 - VB.NET analysis is currently not supported, because the SonarLint library fails during startup, when VB.NET is enabled
 - When started for the first time (or after deleting the local configuration cache), the tool needs to download analyzer binaries from the server, which may take some time depending especially on network connectivity.
