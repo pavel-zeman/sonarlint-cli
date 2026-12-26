@@ -59,24 +59,26 @@ If there is a conflict, i.e. a property value is set in multiple ways, the prece
 ## Usage
 The tool is distributed as a single JAR file, which can be run as follows:
 ```sh
-java -jar sonarlint-cli-<version>.jar [--reporter=<json|teamcity>] <path to properties file>
+java -jar sonarlint-cli-<version>.jar [--reporter=<json|teamcity>] [--output=<path to output file>] <path to properties file>
 ```
 
 Example:
 ```sh
-java -jar sonarlint-cli-1.1.0.jar --reporter=json sonar-project.properties > report.json
+java -jar sonarlint-cli-1.1.0.jar --reporter=json --output=report.json sonar-project.properties
 ```
 
-Identified issues are printed to standard output in the format selected by the `--reporter` option:
+Identified issues are written in the format selected by the `--reporter` option:
 
 | Reporter   | Description                                                            |
 |------------|------------------------------------------------------------------------|
 | `json`     | Single JSON document encoded in UTF-8.                                 |
 | `teamcity` | TeamCity inspection format, suitable for integration with TeamCity CI. |
 
+If the `--output` option is used, the issues are written to the given file encoded in UTF-8. If the file already exists, the tool fails with an error and does not change the file. If the option is not used, the issues are printed to standard output.
+
 Logs are always printed to standard error output.
 
-If the option is not used, the default reporter is `teamcity`, when the tool runs under TeamCity (i.e. the `TEAMCITY_VERSION` environment variable is set), and `json` otherwise.
+If the `--reporter` option is not used, the default reporter is `teamcity`, when the tool runs under TeamCity (i.e. the `TEAMCITY_VERSION` environment variable is set), and `json` otherwise.
 
 ### JSON format
 ```json

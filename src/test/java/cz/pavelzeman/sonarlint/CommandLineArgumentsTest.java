@@ -20,14 +20,14 @@ class CommandLineArgumentsTest {
 
   @Test
   void defaultReporter() {
-    assertEquals(new CommandLineArguments(FILE, ReporterType.JSON), CommandLineArguments.parse(Map.of(), FILE));
-    assertEquals(new CommandLineArguments(FILE, ReporterType.TEAMCITY), CommandLineArguments.parse(TEAMCITY_ENVIRONMENT, FILE));
+    assertEquals(new CommandLineArguments(FILE, ReporterType.JSON, null), CommandLineArguments.parse(Map.of(), FILE));
+    assertEquals(new CommandLineArguments(FILE, ReporterType.TEAMCITY, null), CommandLineArguments.parse(TEAMCITY_ENVIRONMENT, FILE));
   }
 
   @ParameterizedTest
   @EnumSource
   void explicitReporter(ReporterType type) {
-    var expected = new CommandLineArguments(FILE, type);
+    var expected = new CommandLineArguments(FILE, type, null);
     for (var name : List.of(type.name(), type.name().toLowerCase(Locale.ROOT))) {
       var option = CommandLineArguments.REPORTER_OPTION + name;
       assertEquals(expected, CommandLineArguments.parse(Map.of(), option, FILE));
@@ -35,8 +35,17 @@ class CommandLineArgumentsTest {
     }
   }
 
+  @Test
+  void outputFile() {
+    var outputFile = "report.json";
+    var option = CommandLineArguments.OUTPUT_OPTION + outputFile;
+    var expected = new CommandLineArguments(FILE, ReporterType.JSON, outputFile);
+    assertEquals(expected, CommandLineArguments.parse(Map.of(), option, FILE));
+    assertEquals(expected, CommandLineArguments.parse(Map.of(), FILE, option));
+  }
+
   @ParameterizedTest
-  @ValueSource(strings = {"", "--reporter=xml a", "--reporter= a", "--reporter json a", "--unknown a", "a b", "--reporter=json"})
+  @ValueSource(strings = {"", "--reporter=xml a", "--reporter= a", "--reporter json a", "--unknown a", "a b", "--reporter=json", "--output= a", "--output b a", "--output=b"})
   void invalidArguments(String commandLine) {
     var args = commandLine.isEmpty() ? new String[0] : commandLine.split(" ");
     var environment = Map.<String, String>of();

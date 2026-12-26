@@ -314,7 +314,13 @@ public class Main {
     } catch (IllegalArgumentException e) {
       var reporters = Arrays.stream(ReporterType.values()).map(type -> type.name().toLowerCase(Locale.ROOT)).collect(Collectors.joining("|"));
       System.err.println(e.getMessage());
-      System.err.printf("Usage: java -jar %s [%s<%s>] <path to sonar-project.properties>%n", getJarName(), CommandLineArguments.REPORTER_OPTION, reporters);
+      System.err.printf(
+          "Usage: java -jar %s [%s<%s>] [%s<path to output file>] <path to sonar-project.properties>%n",
+          getJarName(),
+          CommandLineArguments.REPORTER_OPTION,
+          reporters,
+          CommandLineArguments.OUTPUT_OPTION
+      );
       System.exit(1);
     }
     return result;
@@ -322,7 +328,7 @@ public class Main {
 
   private void run(String... args) throws Exception {
     var arguments = parseArguments(args);
-    var reportOutput = System.out;
+    var reportWriter = new ReportWriter(arguments.outputFile(), System.out);
     // Standard output must contain only the report. Logs go to standard error output (see logback.xml), but libraries can also write to standard output directly, so it is redirected.
     System.setOut(System.err);
     parseConfiguration(arguments.configurationFile());
@@ -332,7 +338,7 @@ public class Main {
     getInputFiles();
     analyze();
     var rulesRepository = initializer.getInitializedApplicationContext().getBean(RulesRepository.class);
-    arguments.reporterType().createReporter(rulesRepository, configuration, reportOutput).reportIssues(client.getIssues());
+    reportWriter.write(output -> arguments.reporterType().createReporter(rulesRepository, configuration, output).reportIssues(client.getIssues()));
     initializer.close();
   }
 
