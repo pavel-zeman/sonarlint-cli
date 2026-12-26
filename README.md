@@ -12,6 +12,7 @@ This project fills that gap by providing a CLI tool that fetches configuration f
 - Fetches analysis configuration from SonarQube/SonarCloud server
 - Supports authentication via token
 - Outputs issues in JSON or in TeamCity-compatible format for CI integration
+- Prints statistics of the identified issues
 - Reads configuration from a `.properties` file (compatible with SonarQube/SonarCloud)
 
 ## Prerequisites
@@ -76,7 +77,7 @@ Identified issues are written in the format selected by the `--reporter` option:
 
 If the `--output` option is used, the issues are written to the given file encoded in UTF-8. If the file already exists, the tool fails with an error and does not change the file. If the option is not used, the issues are printed to standard output.
 
-Logs are always printed to standard error output.
+Logs and [statistics](#statistics) are always printed to standard error output.
 
 If the `--reporter` option is not used, the default reporter is `teamcity`, when the tool runs under TeamCity (i.e. the `TEAMCITY_VERSION` environment variable is set), and `json` otherwise.
 
@@ -117,6 +118,29 @@ If the `--reporter` option is not used, the default reporter is `teamcity`, when
 - `severity` is one of `BLOCKER`, `CRITICAL`, `MAJOR`, `MINOR`, `INFO`. If the server uses the Multi-Quality Rule mode, it is derived from the highest impact severity.
 - `textRange` is missing, if the issue is related to the whole file.
 - `rules` contains each violated rule exactly once. `description` is missing, if it is not available.
+
+### Statistics
+At the end of a successful run, the tool prints statistics of the identified issues to standard error output, regardless of the selected reporter:
+
+```
+Statistics:
+  Files with issues: 2
+  Violated rules: 2
+  Total issues: 4
+  Issues by severity:
+    BLOCKER: 1
+    CRITICAL: 1
+    MAJOR: 0
+    MINOR: 2
+    INFO: 0
+  Issues by type:
+    CODE_SMELL: 3
+    BUG: 0
+    VULNERABILITY: 0
+    SECURITY_HOTSPOT: 1
+```
+
+Severities are the same as in the JSON format.
 
 ## Local configuration cache
 When starting up, the tool creates a local cache directory `.sonarlint-cli` in the user's home directory. 

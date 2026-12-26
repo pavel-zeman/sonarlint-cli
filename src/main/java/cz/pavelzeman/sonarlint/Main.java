@@ -1,6 +1,7 @@
 package cz.pavelzeman.sonarlint;
 
 import cz.pavelzeman.sonarlint.reporter.ReporterType;
+import cz.pavelzeman.sonarlint.reporter.Statistics;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
@@ -340,6 +341,8 @@ public class Main {
     var rulesRepository = initializer.getInitializedApplicationContext().getBean(RulesRepository.class);
     reportWriter.write(output -> arguments.reporterType().createReporter(rulesRepository, configuration, output).reportIssues(client.getIssues()));
     initializer.close();
+    // Standard output is reserved for the report. The statistics are printed after closing the engine, so that they are not followed by its logs.
+    new Statistics(rulesRepository, configuration, System.err).reportIssues(client.getIssues());
   }
 
   @SuppressWarnings("java:S4507") // Stacktrace is printed intentionally to show error details
