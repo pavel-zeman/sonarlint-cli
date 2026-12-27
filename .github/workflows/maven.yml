@@ -7,9 +7,7 @@ on:
   
 jobs:
   build:
-
     runs-on: ubuntu-latest
-
     steps:
     - uses: actions/checkout@v7.0.1
     - name: Set up JDK 21
@@ -26,3 +24,32 @@ jobs:
         path: target/sonarlint-cli-*.jar
         archive: false
         if-no-files-found: error
+
+  release:
+    # Creates a GitHub release, when a version tag (e.g. version/1.1.0) is pushed
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/version/')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+    - name: Download JAR
+      uses: actions/download-artifact@v8
+      with:
+        pattern: sonarlint-cli-*.jar
+        path: target
+        merge-multiple: true
+    - name: Create release
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+      run: |
+        version="${GITHUB_REF_NAME#version/}"
+        jar="target/sonarlint-cli-${version}.jar"
+        # The JAR name contains the version from pom.xml
+        if [ ! -f "$jar" ]; then
+          echo "::error::Tag $GITHUB_REF_NAME does not match the version in pom.xml, found: $(ls target)"
+          exit 1
+        fi
+        gh release create "$GITHUB_REF_NAME" "$jar" --verify-tag --title "$version" --generate-notes
