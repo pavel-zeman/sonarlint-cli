@@ -60,6 +60,12 @@
                         <goals>
                             <goal>prepare-agent</goal>
                         </goals>
+                        <configuration>
+                            <!-- Instrumentation of the libraries significantly slows down the tests and the report does not include them -->
+                            <includes>
+                                <include>cz.pavelzeman.*</include>
+                            </includes>
+                        </configuration>
                     </execution>
                     <execution>
                         <id>report</id>

@@ -66,6 +66,16 @@ class ReportWriterTest {
     assertEquals(EXISTING_CONTENT, Files.readString(file));
   }
 
+  @Test
+  void writeToFileWithError() {
+    var writer = new ReportWriter(file.toString(), standardOutputStream);
+    // Writing to a closed stream simulates a failure (e.g. full disk), which PrintStream reports only by its error flag
+    assertThrows(SonarLintException.class, () -> writer.write(output -> {
+      output.close();
+      printReport(output);
+    }));
+  }
+
   private void printReport(PrintStream output) {
     output.print(REPORT);
   }
