@@ -24,6 +24,14 @@ jobs:
         path: target/sonarlint-cli-*.jar
         archive: false
         if-no-files-found: error
+    - name: Publish coverage summary
+      run: node .github/scripts/coverage-summary.mjs target/site/jacoco/jacoco.xml >> "$GITHUB_STEP_SUMMARY"
+    - name: Upload coverage report
+      uses: actions/upload-artifact@v7
+      with:
+        name: jacoco-report
+        path: target/site/jacoco
+        if-no-files-found: error
 
   release:
     # Creates a GitHub release, when a version tag (e.g. version/1.1.0) is pushed
