@@ -14,23 +14,37 @@ This project fills that gap by providing a CLI tool that fetches configuration f
 - Outputs issues in JSON or in TeamCity-compatible format for CI integration
 - Prints statistics of the identified issues
 - Reads configuration from a `.properties` file (compatible with SonarQube/SonarCloud)
+- Runs as a JAR file, an [npm package](npm/README.md) or a [Gradle plugin](gradle/README.md)
 
 ## Prerequisites
 - Java Runtime Environment (JRE) 21 or newer
 
+## Installation
+The tool is available in three forms:
+
+| Form                              | Use                                                                                                                                          |
+|-----------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------|
+| JAR file                          | Download it from the [releases](https://github.com/pavel-zeman/sonarlint-cli/releases) and run it with `java -jar`.                          |
+| [npm package](npm/README.md)      | Run `npx sonarlint-cli` with the same options as the JAR file.                                                                               |
+| [Gradle plugin](gradle/README.md) | Apply the `io.github.pavel-zeman.sonarlint` plugin and run the `sonarlint` task. The plugin gets most of the configuration from the project. |
+
+The npm package and the Gradle plugin are available from version 1.3.0. They download the JAR file on the first run and use the [local cache](#local-cache) in the next runs.
+
+All three forms always have the same version, e.g. version 1.3.0 of the npm package runs version 1.3.0 of the JAR file. If you use a floating version of the npm package (e.g. `^1.3.0`) or of the Gradle plugin (e.g. `1.+`), you also get new versions of the tool. The result of the analysis can then change without any change in your project.
+
 ## Configuration
 Create a properties file (e.g. `sonar-project.properties`) with the following properties:
 
-| Property                   | Description                                                                   | Required            | Default value             |
-|----------------------------|-------------------------------------------------------------------------------|---------------------|---------------------------|
-| `sonar.host.url`           | SonarQube/SonarCloud server URL                                               | Yes                 | -                         |
-| `sonar.token`              | Authentication token                                                          | Yes                 | -                         |
-| `sonar.projectKey`         | Project key                                                                   | Yes                 | -                         |
-| `sonar.organization`       | Organization key                                                              | For SonarCloud only | -                         |
-| `sonar.projectBaseDir`     | Path to project base directory                                                | No                  | Current working directory |
-| `sonar.sources`            | Comma-separated list of source directories relative to `sonar.projectBaseDir` | No                  | `sonar.projectBaseDir`    |
-| `sonar.tests`              | Comma-separated list of test directories relative to `sonar.projectBaseDir`   | No                  | Empty (no test sources)   |
-| `sonar.log.level`          | Log level (one of `TRACE`, `DEBUG`, `INFO`, `WARN`, `ERROR`, `OFF`)           | No                  | INFO                      |
+| Property               | Description                                                                                          | Required            | Default value             |
+|------------------------|------------------------------------------------------------------------------------------------------|---------------------|---------------------------|
+| `sonar.host.url`       | SonarQube/SonarCloud server URL                                                                      | Yes                 | -                         |
+| `sonar.token`          | Authentication token                                                                                 | Yes                 | -                         |
+| `sonar.projectKey`     | Project key                                                                                          | Yes                 | -                         |
+| `sonar.organization`   | Organization key                                                                                     | For SonarCloud only | -                         |
+| `sonar.projectBaseDir` | Path to project base directory                                                                       | No                  | Current working directory |
+| `sonar.sources`        | Comma-separated list of source directories and files, absolute or relative to `sonar.projectBaseDir` | No                  | `sonar.projectBaseDir`    |
+| `sonar.tests`          | Comma-separated list of test directories and files, absolute or relative to `sonar.projectBaseDir`   | No                  | Empty (no test sources)   |
+| `sonar.log.level`      | Log level (one of `TRACE`, `DEBUG`, `INFO`, `WARN`, `ERROR`, `OFF`)                                  | No                  | INFO                      |
 
 Any other property with the `sonar.` prefix is passed to the analyzers and has precedence over the value from the server. Examples:
 
@@ -84,7 +98,7 @@ If you cannot use any of these options, use the `--trust-server-certificate` opt
 Version 1.1.0 and older versions trust all certificates and add them to the `truststore.p12` file mentioned above. If you have used such a version, check the file and remove the certificates, which you do not trust.
 
 ## Usage
-The tool is distributed as a single JAR file, which can be run as follows:
+Run the JAR file as follows. The npm package has the same options, use `npx sonarlint-cli` instead of `java -jar sonarlint-cli-<version>.jar`.
 ```sh
 java -jar sonarlint-cli-<version>.jar [--reporter=<json|teamcity>] [--output=<path to output file>] [--fail-on=<severity>] [--trust-server-certificate] <path to properties file>
 ```
@@ -180,16 +194,26 @@ Severities are the same as in the JSON format.
 
 The severity used by `--fail-on` is the same as in the [JSON format](#json-format).
 
-## Local configuration cache
-When starting up, the tool creates a local cache directory `.sonarlint-cli` in the user's home directory. 
-This cache is used to store configuration and analyzer binaries downloaded from the SonarQube/SonarCloud server, improving performance on subsequent runs. It also stores temporary files created during analysis.
-If you delete the cache directory, it will be automatically recreated on the next run.
+## Local cache
+When starting up, the tool creates a local cache directory `.sonarlint-cli` in the user's home directory. It contains the following subdirectories:
+
+| Directory | Content                                                                                                                                         |
+|-----------|-------------------------------------------------------------------------------------------------------------------------------------------------|
+| `storage` | Configuration and analyzer binaries downloaded from the SonarQube/SonarCloud server                                                             |
+| `work`    | Temporary files created during analysis                                                                                                         |
+| `dist`    | JAR files downloaded by the npm package and by the Gradle plugin. Each version needs approximately 50 MB and it is never deleted automatically. |
+
+If you delete the cache directory, it will be automatically recreated on the next run. In a CI/CD pipeline, keep the directory between the runs to make them faster.
+
+The npm package and the Gradle plugin check the SHA-256 checksum of the JAR file in each run. The following environment variables change the source of the file:
+- `SONARLINT_CLI_JAR` - path to a JAR file, which is used instead of the downloaded one, e.g. without access to the internet
+- `SONARLINT_CLI_BASE_URL` - URL of a mirror used instead of `https://github.com/pavel-zeman/sonarlint-cli/releases/download`
 
 ## Limitations
 - Only JSON and TeamCity output formats are supported (contact me, if you need other formats)
 - Only server-based configuration is supported (no local rule configuration)
 - VB.NET analysis is currently not supported, because the SonarLint library fails during startup, when VB.NET is enabled
-- When started for the first time (or after deleting the local configuration cache), the tool needs to download analyzer binaries from the server, which may take some time depending especially on network connectivity.
+- When started for the first time (or after deleting the local cache), the tool needs to download analyzer binaries from the server, which may take some time depending especially on network connectivity.
 If it does not finish within reasonable time (currently 2 minutes), the tool fails with a timeout error. In such case, you can simply re-run the tool, which will continue downloading the remaining binaries.
 - Properties not listed in the first table in [Configuration](#configuration) are only passed to the analyzers. Properties processed by the official scanner or by the server (e.g. `sonar.qualitygate.wait`) have no effect.
 

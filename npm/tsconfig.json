@@ -1,0 +1,23 @@
+{
+  "compilerOptions": {
+    "target": "esnext",
+    "module": "nodenext",
+    "lib": ["esnext"] ,
+    "types": ["node"],
+    "strict": true,
+    "removeComments": true, 
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "strictNullChecks": true,
+    "resolveJsonModule": true,
+    // Node.js runs the source files directly, so they can contain only the syntax, which it is able to strip
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    // The imports use the .ts extension, which is rewritten to .js in the compiled files
+    "rewriteRelativeImportExtensions": true,
+    "noEmit": true,
+    // Unreachable code is handled by ESLint. Handling it by TypeScript results in code being removed by autofix.
+    "allowUnreachableCode": true
+  },
+  "include": ["src", "test"]
+}

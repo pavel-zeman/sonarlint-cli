@@ -1,0 +1,75 @@
+plugins {
+  id "java-gradle-plugin"
+  id "com.gradle.plugin-publish" version "2.+"
+}
+
+group = "io.github.pavel-zeman"
+
+repositories {
+  mavenCentral()
+}
+
+dependencies {
+  testImplementation "org.junit.jupiter:junit-jupiter:6.+"
+  testRuntimeOnly "org.junit.platform:junit-platform-launcher:6.+"
+}
+
+gradlePlugin {
+  website = "https://github.com/pavel-zeman/sonarlint-cli"
+  vcsUrl = "https://github.com/pavel-zeman/sonarlint-cli"
+  plugins {
+    sonarlint {
+      id = "io.github.pavel-zeman.sonarlint"
+      implementationClass = "cz.pavelzeman.sonarlint.gradle.SonarLintPlugin"
+      displayName = "SonarLint CLI plugin"
+      description = "Runs SonarLint analysis with the configuration from SonarQube or SonarCloud and writes the issues to a JSON or TeamCity report. " +
+        "The configuration is the same as for the SonarQube plugin. Not an official SonarSource product."
+      tags = ["sonarlint", "sonarqube", "sonarcloud", "static-analysis", "code-quality"]
+      compatibility {
+        features {
+          configurationCache = true
+          // The plugin accesses the subprojects, because it analyzes them together with the project
+          isolatedProjects = false
+        }
+      }
+    }
+  }
+}
+
+tasks.withType(JavaCompile).configureEach {
+  options.encoding = "UTF-8"
+  // The oldest Java, which is able to run the current version of Gradle
+  options.release = 17
+  options.compilerArgs.add("-Xlint:all,-serial,-processing")
+}
+
+tasks.named("jar") {
+  from("../LICENSE.txt") {
+    into "META-INF"
+  }
+}
+
+tasks.named("javadoc") {
+  // The names of simple properties are self-explanatory
+  options.addStringOption("Xdoclint:all,-missing", "-quiet")
+}
+
+tasks.named("processResources") {
+  def release = [version: project.version.toString(), sha256: providers.gradleProperty("cliSha256").get()]
+  inputs.properties(release)
+  filesMatching("**/release.properties") {
+    expand(release)
+  }
+}
+
+tasks.named("test") {
+  useJUnitPlatform()
+  // Comma-separated list of Gradle versions or installation directories, which the functional tests run with
+  systemProperty "testGradleVersions", providers.gradleProperty("testGradleVersions").getOrElse(gradle.gradleVersion)
+  // Optional path to the real JAR file of the tool or "released" to download the released one
+  systemProperty "cliJar", providers.gradleProperty("cliJar").map { it == "released" ? it : file(it).path }.getOrElse("")
+  testLogging {
+    events "passed", "skipped", "failed"
+    exceptionFormat = "full"
+  }
+}

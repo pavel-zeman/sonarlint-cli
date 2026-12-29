@@ -24,6 +24,19 @@ hs_err_pid*
 replay_pid*
 
 sonar-project.properties
+# Local configuration files contain tokens
+sonar-project-*.properties
 .idea
 target
 *.iml
+
+# Gradle plugin
+.gradle
+build
+out
+!gradle/gradle/wrapper/gradle-wrapper.jar
+
+# npm package
+node_modules
+dist
+package-lock.json

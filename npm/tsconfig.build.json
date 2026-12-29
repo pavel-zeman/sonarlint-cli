@@ -1,0 +1,10 @@
+{
+  // Node.js does not run .ts files in node_modules, so the published package contains compiled files
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "rootDir": "src",
+    "outDir": "dist"
+  },
+  "include": ["src"]
+}

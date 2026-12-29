@@ -17,29 +17,99 @@ jobs:
         distribution: 'zulu'
         cache: 'maven'
     - name: Build with Maven
-      run: mvn -B package --file pom.xml
+      run: mvn -B package --file cli/pom.xml
     - name: Upload JAR
       uses: actions/upload-artifact@v7
       with:
-        path: target/sonarlint-cli-*.jar
+        path: cli/target/sonarlint-cli-*.jar
         archive: false
         if-no-files-found: error
     - name: Publish coverage summary
-      run: node .github/scripts/coverage-summary.mjs target/site/jacoco/jacoco.xml >> "$GITHUB_STEP_SUMMARY"
+      run: node .github/scripts/coverage-summary.mjs cli/target/site/jacoco/jacoco.xml >> "$GITHUB_STEP_SUMMARY"
     - name: Upload coverage report
       uses: actions/upload-artifact@v7
       with:
         name: jacoco-report
-        path: target/site/jacoco
+        path: cli/target/site/jacoco
         if-no-files-found: error
+
+  npm:
+    needs: build
+    strategy:
+      matrix:
+        # Windows searches for executables and replaces files in a different way
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: npm
+    steps:
+    - uses: actions/checkout@v7.0.1
+    - name: Set up JDK 21
+      uses: actions/setup-java@v6.3.0
+      with:
+        java-version: '21'
+        distribution: 'zulu'
+    - name: Set up Node.js
+      uses: actions/setup-node@v7.2.0
+      with:
+        node-version: '24'
+    - name: Install dependencies
+      run: npm install
+    - name: Check types
+      run: npm run tsc
+    - name: Check ESLint rules
+      run: npm run eslint -- --max-warnings 0
+    - name: Run tests
+      run: npm test
+    - name: Download JAR
+      uses: actions/download-artifact@v8
+      with:
+        pattern: sonarlint-cli-*.jar
+        path: target
+        merge-multiple: true
+    - name: Run the built JAR
+      run: SONARLINT_CLI_JAR="$(ls ../target/sonarlint-cli-*.jar)" ../.github/scripts/check-usage.sh node src/cli.ts
+
+  gradle:
+    needs: build
+    strategy:
+      matrix:
+        # The oldest supported version and the current one
+        gradle: ['8.5', '9.9.4']
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: gradle
+    steps:
+    - uses: actions/checkout@v7.0.1
+    - name: Set up JDK 21
+      uses: actions/setup-java@v6.3.0
+      with:
+        java-version: '21'
+        distribution: 'zulu'
+    - name: Set up Gradle
+      uses: gradle/actions/setup-gradle@v6.5.0
+    - name: Download JAR
+      uses: actions/download-artifact@v8
+      with:
+        pattern: sonarlint-cli-*.jar
+        path: target
+        merge-multiple: true
+    - name: Build with Gradle
+      run: ./gradlew build -PtestGradleVersions=${{ matrix.gradle }} -PcliJar="$(ls ../target/sonarlint-cli-*.jar)"
 
   release:
     # Creates a GitHub release, when a version tag (e.g. version/1.1.0) is pushed
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/version/')
-    needs: build
+    needs: [build, npm, gradle]
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+      sha256: ${{ steps.release.outputs.sha256 }}
 
     steps:
     - name: Download JAR
@@ -49,6 +119,7 @@ jobs:
         path: target
         merge-multiple: true
     - name: Create release
+      id: release
       env:
         GH_TOKEN: ${{ github.token }}
         GH_REPO: ${{ github.repository }}
@@ -60,4 +131,117 @@ jobs:
           echo "::error::Tag $GITHUB_REF_NAME does not match the version in pom.xml, found: $(ls target)"
           exit 1
         fi
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+        echo "sha256=$(sha256sum "$jar" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
         gh release create "$GITHUB_REF_NAME" "$jar" --verify-tag --title "$version" --generate-notes
+
+  update-wrappers:
+    # Creates a pull request, which makes the wrappers use the new release of the CLI
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      VERSION: ${{ needs.release.outputs.version }}
+      SHA256: ${{ needs.release.outputs.sha256 }}
+    steps:
+    - uses: actions/checkout@v7.0.1
+      with:
+        ref: develop
+    - name: Set up JDK 21
+      uses: actions/setup-java@v6.3.0
+      with:
+        java-version: '21'
+        distribution: 'zulu'
+    - name: Set up Node.js
+      uses: actions/setup-node@v7.2.0
+      with:
+        node-version: '24'
+    - name: Update version and checksum
+      run: node .github/scripts/wrappers.mjs update "$VERSION" "$SHA256"
+    - name: Run the released JAR
+      run: .github/scripts/check-usage.sh node npm/src/cli.ts
+    - name: Create pull request
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        branch="feature/update-wrappers-$VERSION"
+        title="chore: Release version $VERSION of the wrappers"
+        git config user.name "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        git switch -c "$branch"
+        git commit -am "$title"
+        git push origin "$branch"
+        gh pr create --base develop --head "$branch" --title "$title" \
+          --body "After the merge, push the tag \`wrappers/$VERSION\` to publish the npm package and the Gradle plugin."
+
+  # The wrappers are published, when a tag with their version (e.g. wrappers/1.3.0) is pushed. They use the CLI with the same version, whose checksum is stored in the repository.
+  publish-npm:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/wrappers/')
+    needs: [npm, gradle]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Required by trusted publishing, which replaces a stored token
+      id-token: write
+    defaults:
+      run:
+        working-directory: npm
+    steps:
+    - uses: actions/checkout@v7.0.1
+    - name: Set up JDK 21
+      uses: actions/setup-java@v6.3.0
+      with:
+        java-version: '21'
+        distribution: 'zulu'
+    - name: Set up Node.js
+      uses: actions/setup-node@v7.2.0
+      with:
+        node-version: '24'
+        registry-url: 'https://registry.npmjs.org'
+    - name: Check version
+      run: node ../.github/scripts/wrappers.mjs check "${GITHUB_REF_NAME#wrappers/}"
+    - name: Create package
+      run: |
+        npm install
+        cp ../LICENSE.txt .
+        npm pack
+    - name: Run the released JAR
+      run: ../.github/scripts/check-usage.sh node dist/cli.js
+    - name: Upload package
+      uses: actions/upload-artifact@v7
+      with:
+        path: npm/sonarlint-cli-*.tgz
+        archive: false
+        if-no-files-found: error
+    - name: Publish package
+      run: npm publish ./sonarlint-cli-*.tgz
+
+  publish-gradle:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/wrappers/')
+    needs: [npm, gradle]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: gradle
+    steps:
+    - uses: actions/checkout@v7.0.1
+    - name: Set up JDK 21
+      uses: actions/setup-java@v6.3.0
+      with:
+        java-version: '21'
+        distribution: 'zulu'
+    - name: Set up Gradle
+      uses: gradle/actions/setup-gradle@v6.5.0
+    - name: Check version
+      run: node ../.github/scripts/wrappers.mjs check "${GITHUB_REF_NAME#wrappers/}"
+    - name: Run the released JAR
+      run: ./gradlew test --tests '*runRealTool' -PcliJar=released
+    - name: Publish plugin
+      env:
+        GRADLE_PUBLISH_KEY: ${{ secrets.GRADLE_PUBLISH_KEY }}
+        GRADLE_PUBLISH_SECRET: ${{ secrets.GRADLE_PUBLISH_SECRET }}
+      run: ./gradlew publishPlugins

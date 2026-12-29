@@ -1,0 +1,3 @@
+{
+  "vitest.rootConfig": "npm/vitest.config.ts"
+}
