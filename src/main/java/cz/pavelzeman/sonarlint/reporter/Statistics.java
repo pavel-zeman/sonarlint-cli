@@ -35,6 +35,18 @@ public class Statistics extends Reporter {
   }
 
   /**
+   * Counts issues with at least given severity.
+   *
+   * @param issues map of issues indexed by file URI
+   * @param minimumSeverity minimum severity
+   * @return Number of issues.
+   */
+  public long countIssues(Map<URI, Collection<RaisedFindingDto>> issues, IssueSeverity minimumSeverity) {
+    // The enum starts with the lowest severity
+    return issues.values().stream().flatMap(Collection::stream).filter(issue -> getIssueSeverity(issue).compareTo(minimumSeverity) >= 0).count();
+  }
+
+  /**
    * Prints number of issues for each category, including the categories without any issue.
    *
    * @param name name of the categorization

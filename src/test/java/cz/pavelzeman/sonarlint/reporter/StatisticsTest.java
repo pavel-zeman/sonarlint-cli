@@ -10,6 +10,8 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.sonarsource.sonarlint.core.rpc.protocol.client.issue.RaisedFindingDto;
 import org.sonarsource.sonarlint.core.rpc.protocol.common.ImpactSeverity;
 import org.sonarsource.sonarlint.core.rpc.protocol.common.IssueSeverity;
@@ -71,6 +73,31 @@ class StatisticsTest {
             SECURITY_HOTSPOT: 0
         """;
     assertEquals(expected, report(Map.of()));
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+      "INFO, 4",
+      "MINOR, 3",
+      "MAJOR, 2",
+      "CRITICAL, 2",
+      "BLOCKER, 1"
+  })
+  void countIssues(IssueSeverity minimumSeverity, long expected) {
+    Map<URI, Collection<RaisedFindingDto>> issues = Map.of(
+        ReporterTestHelper.FILE_URI, List.of(
+            ReporterTestHelper.createStandardIssue(MESSAGE, IssueSeverity.INFO, null),
+            // The maximum impact severity corresponds to CRITICAL
+            ReporterTestHelper.createMqrIssue(MESSAGE, ImpactSeverity.LOW, ImpactSeverity.HIGH)
+        ),
+        ReporterTestHelper.BASE_DIR.resolve("b.js").toUri(), List.of(
+            ReporterTestHelper.createStandardIssue(MESSAGE, IssueSeverity.MINOR, null),
+            ReporterTestHelper.createStandardIssue(MESSAGE, IssueSeverity.BLOCKER, null)
+        )
+    );
+    var statistics = new Statistics(ReporterTestHelper.createRulesRepository(), ReporterTestHelper.CONFIGURATION, System.out);
+    assertEquals(expected, statistics.countIssues(issues, minimumSeverity));
+    assertEquals(0, statistics.countIssues(Map.of(), minimumSeverity));
   }
 
   private String report(Map<URI, Collection<RaisedFindingDto>> issues) {

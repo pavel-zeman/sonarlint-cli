@@ -21,6 +21,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.sonarsource.sonarlint.core.rpc.protocol.common.IssueSeverity;
 
 /**
  * Runs the application in a separate process, because it terminates the JVM. {@link SonarQubeServer} is used instead of a real server.
@@ -126,6 +127,21 @@ class MainTest {
   }
 
   @Test
+  void runWithFailOnSeverity() throws Exception {
+    downloadAnalyzer(Map.of());
+    var failure = run(Map.of(), CommandLineArguments.FAIL_ON_OPTION + SonarQubeServer.SEVERITY, propertiesFile.toString());
+    assertEquals(2, failure.exitCode(), failure.error());
+    // The report and the statistics are complete even if the tool fails
+    assertEquals(1, JsonParser.parseString(failure.output()).getAsJsonObject().getAsJsonArray("files").size());
+    assertTrue(failure.error().contains("Total issues: 1"), failure.error());
+    assertTrue(failure.error().contains("number of issues with severity " + SonarQubeServer.SEVERITY + " or higher: 1"), failure.error());
+
+    var success = run(Map.of(), CommandLineArguments.FAIL_ON_OPTION + IssueSeverity.CRITICAL, propertiesFile.toString());
+    assertEquals(0, success.exitCode(), success.error());
+    assertTrue(success.error().contains("Total issues: 1"), success.error());
+  }
+
+  @Test
   void runWithMissingSourceDirectory() throws Exception {
     properties.setProperty(SOURCES, "missing");
     assertFailure("Error when getting list of files to analyze", propertiesFile.toString());
@@ -133,7 +149,7 @@ class MainTest {
 
   @Test
   void runWithInvalidArguments() throws Exception {
-    assertFailure("[--reporter=<json|teamcity>] [--output=<path to output file>] <path to sonar-project.properties>");
+    assertFailure("[--reporter=<json|teamcity>] [--output=<path to output file>] [--fail-on=<info|minor|major|critical|blocker>] <path to sonar-project.properties>");
   }
 
   @Test

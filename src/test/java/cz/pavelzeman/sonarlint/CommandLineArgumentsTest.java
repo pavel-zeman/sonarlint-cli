@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.sonarsource.sonarlint.core.rpc.protocol.common.IssueSeverity;
 
 class CommandLineArgumentsTest {
 
@@ -20,14 +21,14 @@ class CommandLineArgumentsTest {
 
   @Test
   void defaultReporter() {
-    assertEquals(new CommandLineArguments(FILE, ReporterType.JSON, null), CommandLineArguments.parse(Map.of(), FILE));
-    assertEquals(new CommandLineArguments(FILE, ReporterType.TEAMCITY, null), CommandLineArguments.parse(TEAMCITY_ENVIRONMENT, FILE));
+    assertEquals(new CommandLineArguments(FILE, ReporterType.JSON, null, null), CommandLineArguments.parse(Map.of(), FILE));
+    assertEquals(new CommandLineArguments(FILE, ReporterType.TEAMCITY, null, null), CommandLineArguments.parse(TEAMCITY_ENVIRONMENT, FILE));
   }
 
   @ParameterizedTest
   @EnumSource
   void explicitReporter(ReporterType type) {
-    var expected = new CommandLineArguments(FILE, type, null);
+    var expected = new CommandLineArguments(FILE, type, null, null);
     for (var name : List.of(type.name(), type.name().toLowerCase(Locale.ROOT))) {
       var option = CommandLineArguments.REPORTER_OPTION + name;
       assertEquals(expected, CommandLineArguments.parse(Map.of(), option, FILE));
@@ -39,13 +40,25 @@ class CommandLineArgumentsTest {
   void outputFile() {
     var outputFile = "report.json";
     var option = CommandLineArguments.OUTPUT_OPTION + outputFile;
-    var expected = new CommandLineArguments(FILE, ReporterType.JSON, outputFile);
+    var expected = new CommandLineArguments(FILE, ReporterType.JSON, outputFile, null);
     assertEquals(expected, CommandLineArguments.parse(Map.of(), option, FILE));
     assertEquals(expected, CommandLineArguments.parse(Map.of(), FILE, option));
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"", "--reporter=xml a", "--reporter= a", "--reporter json a", "--unknown a", "a b", "--reporter=json", "--output= a", "--output b a", "--output=b"})
+  @EnumSource
+  void failOnSeverity(IssueSeverity severity) {
+    var expected = new CommandLineArguments(FILE, ReporterType.JSON, null, severity);
+    for (var name : List.of(severity.name(), severity.name().toLowerCase(Locale.ROOT))) {
+      var option = CommandLineArguments.FAIL_ON_OPTION + name;
+      assertEquals(expected, CommandLineArguments.parse(Map.of(), option, FILE));
+      assertEquals(expected, CommandLineArguments.parse(Map.of(), FILE, option));
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"", "--reporter=xml a", "--reporter= a", "--reporter json a", "--unknown a", "a b", "--reporter=json", "--output= a", "--output b a", "--output=b", "--fail-on=high a", "--fail-on= a", "--fail-on major a",
+      "--fail-on=major"})
   void invalidArguments(String commandLine) {
     var args = commandLine.isEmpty() ? new String[0] : commandLine.split(" ");
     var environment = Map.<String, String>of();

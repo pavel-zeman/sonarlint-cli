@@ -40,6 +40,7 @@ import org.sonarsource.sonarlint.core.rpc.protocol.backend.initialize.SslConfigu
 import org.sonarsource.sonarlint.core.rpc.protocol.backend.initialize.TelemetryClientConstantAttributesDto;
 import org.sonarsource.sonarlint.core.rpc.protocol.backend.log.LogLevel;
 import org.sonarsource.sonarlint.core.rpc.protocol.common.ClientFileDto;
+import org.sonarsource.sonarlint.core.rpc.protocol.common.IssueSeverity;
 import org.sonarsource.sonarlint.core.rpc.protocol.common.Language;
 import org.sonarsource.sonarlint.core.rpc.protocol.common.SonarCloudRegion;
 import org.sonarsource.sonarlint.core.spring.SpringApplicationContextInitializer;
@@ -307,6 +308,16 @@ public class Main {
   }
 
   /**
+   * Returns values of a command line option in the format used by the usage message.
+   *
+   * @param values all values of the option
+   * @return Formatted values.
+   */
+  private String formatOptionValues(Enum<?>... values) {
+    return Arrays.stream(values).map(value -> value.name().toLowerCase(Locale.ROOT)).collect(Collectors.joining("|"));
+  }
+
+  /**
    * Parses command line arguments. If they are invalid, prints usage and exits.
    *
    * @param args command line arguments
@@ -317,21 +328,47 @@ public class Main {
     try {
       result = CommandLineArguments.parse(System.getenv(), args);
     } catch (IllegalArgumentException e) {
-      var reporters = Arrays.stream(ReporterType.values()).map(type -> type.name().toLowerCase(Locale.ROOT)).collect(Collectors.joining("|"));
       System.err.println(e.getMessage());
       System.err.printf(
-          "Usage: java -jar %s [%s<%s>] [%s<path to output file>] <path to sonar-project.properties>%n",
+          "Usage: java -jar %s [%s<%s>] [%s<path to output file>] [%s<%s>] <path to sonar-project.properties>%n",
           getJarName(),
           CommandLineArguments.REPORTER_OPTION,
-          reporters,
-          CommandLineArguments.OUTPUT_OPTION
+          formatOptionValues(ReporterType.values()),
+          CommandLineArguments.OUTPUT_OPTION,
+          CommandLineArguments.FAIL_ON_OPTION,
+          formatOptionValues(IssueSeverity.values())
       );
-      System.exit(1);
+      System.exit(ExitCode.ERROR);
     }
     return result;
   }
 
-  private void run(String... args) throws Exception {
+  /**
+   * Checks, whether there are issues, which should cause the tool to fail.
+   *
+   * @param statistics statistics used to count the issues
+   * @param failOnSeverity minimum severity of such issues or {@code null}, if the issues do not influence the result
+   * @return Exit code.
+   */
+  private int checkIssues(Statistics statistics, IssueSeverity failOnSeverity) {
+    var exitCode = ExitCode.SUCCESS;
+    if (failOnSeverity != null) {
+      var count = statistics.countIssues(client.getIssues(), failOnSeverity);
+      if (count > 0) {
+        System.err.printf("Failed, number of issues with severity %s or higher: %d%n", failOnSeverity, count);
+        exitCode = ExitCode.ISSUES;
+      }
+    }
+    return exitCode;
+  }
+
+  /**
+   * Runs the tool.
+   *
+   * @param args command line arguments
+   * @return Exit code.
+   */
+  private int run(String... args) throws Exception {
     var arguments = parseArguments(args);
     var reportWriter = new ReportWriter(arguments.outputFile(), System.out);
     // Standard output must contain only the report. Logs go to standard error output (see logback.xml), but libraries can also write to standard output directly, so it is redirected.
@@ -346,20 +383,35 @@ public class Main {
     reportWriter.write(output -> arguments.reporterType().createReporter(rulesRepository, configuration, output).reportIssues(client.getIssues()));
     initializer.close();
     // Standard output is reserved for the report. The statistics are printed after closing the engine, so that they are not followed by its logs.
-    new Statistics(rulesRepository, configuration, System.err).reportIssues(client.getIssues());
+    var statistics = new Statistics(rulesRepository, configuration, System.err);
+    statistics.reportIssues(client.getIssues());
+    return checkIssues(statistics, arguments.failOnSeverity());
   }
 
   @SuppressWarnings("java:S4507") // Stacktrace is printed intentionally to show error details
   public static void main(String... args) {
+    var exitCode = ExitCode.ERROR;
     try {
-      new Main().run(args);
+      exitCode = new Main().run(args);
     } catch (Exception e) {
       // We need to catch any exception, so that we can explicitly terminate the application (without termination, the engine keeps running in the background)
       //noinspection CallToPrintStackTrace we need to print stack trace manually before exiting
       e.printStackTrace();
-      System.exit(1);
     }
     // The engine sometimes keeps running in a separate thread, so we have to force exit here
-    System.exit(0);
+    System.exit(exitCode);
+  }
+
+  /**
+   * Exit codes of the tool.
+   */
+  private static class ExitCode {
+
+    public static final int SUCCESS = 0;
+
+    public static final int ERROR = 1;
+
+    /** The analysis was successful, but there are issues with the severity given by {@link CommandLineArguments#FAIL_ON_OPTION} or higher. */
+    public static final int ISSUES = 2;
   }
 }

@@ -74,7 +74,7 @@ If there is a conflict, i.e. a property value is set in multiple ways, the prece
 ## Usage
 The tool is distributed as a single JAR file, which can be run as follows:
 ```sh
-java -jar sonarlint-cli-<version>.jar [--reporter=<json|teamcity>] [--output=<path to output file>] <path to properties file>
+java -jar sonarlint-cli-<version>.jar [--reporter=<json|teamcity>] [--output=<path to output file>] [--fail-on=<severity>] <path to properties file>
 ```
 
 Example:
@@ -94,6 +94,8 @@ If the `--output` option is used, the issues are written to the given file encod
 Logs and [statistics](#statistics) are always printed to standard error output.
 
 If the `--reporter` option is not used, the default reporter is `teamcity`, when the tool runs under TeamCity (i.e. the `TEAMCITY_VERSION` environment variable is set), and `json` otherwise.
+
+If the `--fail-on` option is used, the tool fails, when there is at least one issue with the given or higher severity. The severity is one of `info`, `minor`, `major`, `critical`, `blocker` (from lowest to highest). The report and statistics are always complete. If the option is not used, the issues do not influence the [exit code](#exit-codes).
 
 ### JSON format
 ```json
@@ -155,6 +157,16 @@ Statistics:
 ```
 
 Severities are the same as in the JSON format.
+
+### Exit codes
+
+| Exit code | Description                                                                                                          |
+|-----------|----------------------------------------------------------------------------------------------------------------------|
+| 0         | The analysis was successful.                                                                                         |
+| 1         | The tool failed, e.g. because of invalid arguments or an unavailable server.                                         |
+| 2         | The analysis was successful, but there are issues (including security hotspots) selected by the `--fail-on` option.  |
+
+The severity used by `--fail-on` is the same as in the [JSON format](#json-format).
 
 ## Local configuration cache
 When starting up, the tool creates a local cache directory `.sonarlint-cli` in the user's home directory. 
