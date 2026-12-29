@@ -21,14 +21,19 @@ import java.util.stream.Collectors;
 import org.sonar.api.batch.fs.InputFile;
 import org.sonar.api.batch.fs.InputFile.Type;
 import org.sonarsource.sonarlint.core.ConfigurationService;
+import org.sonarsource.sonarlint.core.ConnectionService;
 import org.sonarsource.sonarlint.core.ServerFileExclusions;
 import org.sonarsource.sonarlint.core.analysis.AnalysisService;
+import org.sonarsource.sonarlint.core.commons.SonarLintUserHome;
 import org.sonarsource.sonarlint.core.commons.log.SonarLintLogger;
+import org.sonarsource.sonarlint.core.commons.progress.SonarLintCancelMonitor;
 import org.sonarsource.sonarlint.core.fs.ClientFileSystemService;
 import org.sonarsource.sonarlint.core.plugin.commons.sonarapi.MapSettings;
 import org.sonarsource.sonarlint.core.repository.rules.RulesRepository;
 import org.sonarsource.sonarlint.core.rpc.protocol.backend.config.binding.BindingConfigurationDto;
 import org.sonarsource.sonarlint.core.rpc.protocol.backend.config.scope.ConfigurationScopeDto;
+import org.sonarsource.sonarlint.core.rpc.protocol.backend.connection.common.TransientSonarCloudConnectionDto;
+import org.sonarsource.sonarlint.core.rpc.protocol.backend.connection.common.TransientSonarQubeConnectionDto;
 import org.sonarsource.sonarlint.core.rpc.protocol.backend.connection.config.SonarCloudConnectionConfigurationDto;
 import org.sonarsource.sonarlint.core.rpc.protocol.backend.connection.config.SonarQubeConnectionConfigurationDto;
 import org.sonarsource.sonarlint.core.rpc.protocol.backend.file.DidUpdateFileSystemParams;
@@ -40,9 +45,12 @@ import org.sonarsource.sonarlint.core.rpc.protocol.backend.initialize.SslConfigu
 import org.sonarsource.sonarlint.core.rpc.protocol.backend.initialize.TelemetryClientConstantAttributesDto;
 import org.sonarsource.sonarlint.core.rpc.protocol.backend.log.LogLevel;
 import org.sonarsource.sonarlint.core.rpc.protocol.common.ClientFileDto;
+import org.sonarsource.sonarlint.core.rpc.protocol.common.Either;
 import org.sonarsource.sonarlint.core.rpc.protocol.common.IssueSeverity;
 import org.sonarsource.sonarlint.core.rpc.protocol.common.Language;
 import org.sonarsource.sonarlint.core.rpc.protocol.common.SonarCloudRegion;
+import org.sonarsource.sonarlint.core.rpc.protocol.common.TokenDto;
+import org.sonarsource.sonarlint.core.rpc.protocol.common.UsernamePasswordDto;
 import org.sonarsource.sonarlint.core.spring.SpringApplicationContextInitializer;
 import org.sonarsource.sonarlint.core.storage.StorageService;
 
@@ -107,7 +115,7 @@ public class Main {
   /**
    * Returns root directory used to store SonarLint data.
    *
-   * @return Sonarlint home.
+   * @return SonarLint home.
    */
   private Path getSonarLintHome() {
     return Path.of(System.getProperty("user.home"), ".sonarlint-cli");
@@ -137,19 +145,45 @@ public class Main {
   }
 
   /**
+   * Creates a temporary trust store, which is deleted on application exit. It is a copy of the default trust store. If the default one does not exist, only the path is prepared
+   * and the trust store itself is created by the engine.
+   * <p>
+   * The engine always stores accepted certificates to a trust store file. The default file ({@code ~/.sonarlint/ssl/truststore.p12}) is shared with IDEs, so a certificate accepted
+   * without any check would be trusted also by the IDEs and by all following runs of this tool. The temporary file limits the trust to the current run.
+   * Certificates from the default file are copied, so that they are still trusted without any warning.
+   *
+   * @return Path to the trust store.
+   */
+  @SuppressWarnings("java:S5443") // The file is just temporary, and it is deleted on application exit
+  private Path createTemporaryTrustStore() throws IOException {
+    var directory = Files.createTempDirectory("sonarlint-cli");
+    var trustStore = directory.resolve("truststore.p12");
+    // The deletion runs in the reverse order, so the directory is already empty, when it is deleted
+    directory.toFile().deleteOnExit();
+    trustStore.toFile().deleteOnExit();
+    var defaultTrustStore = SonarLintUserHome.get().resolve("ssl/truststore.p12");
+    if (Files.exists(defaultTrustStore)) {
+      Files.copy(defaultTrustStore, trustStore);
+    }
+    return trustStore;
+  }
+
+  /**
    * Creates initialization parameters.
    *
+   * @param trustServerCertificate whether to accept a server certificate, which is not trusted
    * @return Initialization parameters.
    */
-  private InitializeParams createInitializeParams() throws IOException {
+  private InitializeParams createInitializeParams(boolean trustServerCertificate) throws IOException {
     var version = getVersion();
     var sonarQubeConnection = configuration.organization() == null ? new SonarQubeConnectionConfigurationDto(getConnectionId(), configuration.host(), true) : null;
     var sonarCloudConnection = configuration.organization() == null ? null : new SonarCloudConnectionConfigurationDto(getConnectionId(), configuration.organization(), getSonarCloudRegion(), true);
+    var trustStore = trustServerCertificate ? createTemporaryTrustStore() : null;
     return new InitializeParams(
         new ClientConstantInfoDto("SonarLint CLI", "java"),
         new TelemetryClientConstantAttributesDto("sonarLintCli", "SonarLint CLI", version, version, null),
         new HttpConfigurationDto(
-            new SslConfigurationDto(null, null, null, null, null, null),
+            new SslConfigurationDto(trustStore, null, null, null, null, null),
             null,
             null,
             null,
@@ -262,11 +296,29 @@ public class Main {
   }
 
   /**
-   * Connects to SonarQube server and synchronizes configuration.
+   * Checks, whether the server is available and accepts the token. The engine does not report a failed synchronization, so without this check the tool would only wait for the timeout.
    */
-  private void synchronizeConfiguration() throws IOException, InterruptedException {
-    var params = createInitializeParams();
+  private void checkConnection() {
+    Either<TokenDto, UsernamePasswordDto> credentials = Either.forLeft(new TokenDto(configuration.token()));
+    Either<TransientSonarQubeConnectionDto, TransientSonarCloudConnectionDto> connection = configuration.organization() == null
+        ? Either.forLeft(new TransientSonarQubeConnectionDto(configuration.host(), credentials))
+        : Either.forRight(new TransientSonarCloudConnectionDto(configuration.organization(), credentials, getSonarCloudRegion()));
+    var connectionService = initializer.getInitializedApplicationContext().getBean(ConnectionService.class);
+    var response = connectionService.validateConnection(connection, new SonarLintCancelMonitor());
+    if (!response.isSuccess()) {
+      throw new SonarLintException("Error when connecting to " + configuration.host() + ": " + response.getMessage());
+    }
+  }
+
+  /**
+   * Connects to SonarQube server and synchronizes configuration.
+   *
+   * @param trustServerCertificate whether to accept a server certificate, which is not trusted
+   */
+  private void synchronizeConfiguration(boolean trustServerCertificate) throws IOException, InterruptedException {
+    var params = createInitializeParams(trustServerCertificate);
     initializer = new SpringApplicationContextInitializer(client, params);
+    checkConnection();
     var configurationService = initializer.getInitializedApplicationContext().getBean(ConfigurationService.class);
     var configurationScope = new ConfigurationScopeDto(
         CONFIGURATION_SCOPE_ID,
@@ -299,7 +351,7 @@ public class Main {
   }
 
   /**
-   * Initializes Sonarlint logging based on the configured log level.
+   * Initializes SonarLint logging based on the configured log level.
    */
   private void initializeLogging() {
     var sonarLintLogger = SonarLintLogger.get();
@@ -330,13 +382,14 @@ public class Main {
     } catch (IllegalArgumentException e) {
       System.err.println(e.getMessage());
       System.err.printf(
-          "Usage: java -jar %s [%s<%s>] [%s<path to output file>] [%s<%s>] <path to sonar-project.properties>%n",
+          "Usage: java -jar %s [%s<%s>] [%s<path to output file>] [%s<%s>] [%s] <path to sonar-project.properties>%n",
           getJarName(),
           CommandLineArguments.REPORTER_OPTION,
           formatOptionValues(ReporterType.values()),
           CommandLineArguments.OUTPUT_OPTION,
           CommandLineArguments.FAIL_ON_OPTION,
-          formatOptionValues(IssueSeverity.values())
+          formatOptionValues(IssueSeverity.values()),
+          CommandLineArguments.TRUST_SERVER_CERTIFICATE_OPTION
       );
       System.exit(ExitCode.ERROR);
     }
@@ -374,9 +427,9 @@ public class Main {
     // Standard output must contain only the report. Logs go to standard error output (see logback.xml), but libraries can also write to standard output directly, so it is redirected.
     System.setOut(System.err);
     parseConfiguration(arguments.configurationFile());
-    client = new SonarLintCliRpcClient(configuration.projectBaseDir(), configuration.token(), configuration.otherProperties());
+    client = new SonarLintCliRpcClient(configuration.projectBaseDir(), configuration.token(), configuration.otherProperties(), arguments.trustServerCertificate());
     initializeLogging();
-    synchronizeConfiguration();
+    synchronizeConfiguration(arguments.trustServerCertificate());
     getInputFiles();
     analyze();
     var rulesRepository = initializer.getInitializedApplicationContext().getBean(RulesRepository.class);

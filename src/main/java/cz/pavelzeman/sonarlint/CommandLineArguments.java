@@ -12,14 +12,17 @@ import org.sonarsource.sonarlint.core.rpc.protocol.common.IssueSeverity;
  * @param reporterType type of the reporter used to output the issues
  * @param outputFile path to the file to write the report to or {@code null} to use the standard output
  * @param failOnSeverity minimum severity of an issue causing the tool to fail or {@code null}, if the issues do not influence the result of the tool
+ * @param trustServerCertificate whether to accept a server certificate, which is not trusted
  */
-public record CommandLineArguments(String configurationFile, ReporterType reporterType, String outputFile, IssueSeverity failOnSeverity) {
+public record CommandLineArguments(String configurationFile, ReporterType reporterType, String outputFile, IssueSeverity failOnSeverity, boolean trustServerCertificate) {
 
   public static final String REPORTER_OPTION = "--reporter=";
 
   public static final String OUTPUT_OPTION = "--output=";
 
   public static final String FAIL_ON_OPTION = "--fail-on=";
+
+  public static final String TRUST_SERVER_CERTIFICATE_OPTION = "--trust-server-certificate";
 
   /** Environment variable, which TeamCity sets for each build. */
   public static final String TEAMCITY_VERSION = "TEAMCITY_VERSION";
@@ -36,6 +39,7 @@ public record CommandLineArguments(String configurationFile, ReporterType report
     var reporterType = environment.containsKey(TEAMCITY_VERSION) ? ReporterType.TEAMCITY : ReporterType.JSON;
     String outputFile = null;
     IssueSeverity failOnSeverity = null;
+    var trustServerCertificate = false;
     for (var arg : args) {
       if (arg.startsWith(REPORTER_OPTION)) {
         reporterType = ReporterType.getByName(arg.substring(REPORTER_OPTION.length()));
@@ -46,6 +50,8 @@ public record CommandLineArguments(String configurationFile, ReporterType report
         }
       } else if (arg.startsWith(FAIL_ON_OPTION)) {
         failOnSeverity = getSeverityByName(arg.substring(FAIL_ON_OPTION.length()));
+      } else if (arg.equals(TRUST_SERVER_CERTIFICATE_OPTION)) {
+        trustServerCertificate = true;
       } else if (arg.startsWith("--")) {
         throw new IllegalArgumentException("Invalid option: " + arg);
       } else if (configurationFile == null) {
@@ -57,7 +63,7 @@ public record CommandLineArguments(String configurationFile, ReporterType report
     if (configurationFile == null) {
       throw new IllegalArgumentException("Missing path to properties file");
     }
-    return new CommandLineArguments(configurationFile, reporterType, outputFile, failOnSeverity);
+    return new CommandLineArguments(configurationFile, reporterType, outputFile, failOnSeverity, trustServerCertificate);
   }
 
   /**

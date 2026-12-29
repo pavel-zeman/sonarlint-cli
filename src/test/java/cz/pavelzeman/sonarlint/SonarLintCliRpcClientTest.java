@@ -35,6 +35,8 @@ import org.sonarsource.sonarlint.core.rpc.protocol.client.analysis.DidChangeAnal
 import org.sonarsource.sonarlint.core.rpc.protocol.client.branch.MatchSonarProjectBranchParams;
 import org.sonarsource.sonarlint.core.rpc.protocol.client.hotspot.RaiseHotspotsParams;
 import org.sonarsource.sonarlint.core.rpc.protocol.client.hotspot.RaisedHotspotDto;
+import org.sonarsource.sonarlint.core.rpc.protocol.client.http.CheckServerTrustedParams;
+import org.sonarsource.sonarlint.core.rpc.protocol.client.http.X509CertificateDto;
 import org.sonarsource.sonarlint.core.rpc.protocol.client.issue.RaiseIssuesParams;
 import org.sonarsource.sonarlint.core.rpc.protocol.client.issue.RaisedIssueDto;
 import org.sonarsource.sonarlint.core.rpc.protocol.client.log.LogLevel;
@@ -66,7 +68,22 @@ class SonarLintCliRpcClientTest {
 
   private static final URI FILE_B = URI.create("file:///b.js");
 
-  private final SonarLintCliRpcClient client = new SonarLintCliRpcClient(BASE_DIR, TOKEN, ANALYSIS_PROPERTIES);
+  /** Self-signed certificate of localhost. */
+  private static final String CERTIFICATE = """
+      -----BEGIN CERTIFICATE-----
+      MIIBfzCCAQSgAwIBAgIIOdEfwcqBD30wCgYIKoZIzj0EAwMwFDESMBAGA1UEAxMJ
+      bG9jYWxob3N0MCAXDTI2MTIyOTEyNTAyNloYDzIxMjYxMjA1MTI1MDI2WjAUMRIw
+      EAYDVQQDEwlsb2NhbGhvc3QwdjAQBgcqhkjOPQIBBgUrgQQAIgNiAATZwax+/rkF
+      duC2cwMrXlyQOaaK+inRh0RQrom/8MXvLSXBMss1P97NFplJAZF6Qxa2mUb7UT8y
+      GyfPxcMEBOyayjAIRQfE8WgajbJjQIIdfT/wK0Gbot9mga7Mty8nCaqjITAfMB0G
+      A1UdDgQWBBSJcgPLA0Omw/FzCiZ8DvuGIQB7ZjAKBggqhkjOPQQDAwNpADBmAjEA
+      6dsLYoyvv+VVQ7lDt6gHOxmFq8tp99b5wV4Ji1R8E+ZmImMvoYhg/ckc0nGJRNK2
+      AjEArz2LgG5NlcYnwnQjRO3okVzxNMDlSQEyKObQbHfE3gRb+5lpfvESPm1yM1/8
+      MUL2
+      -----END CERTIFICATE-----
+      """;
+
+  private final SonarLintCliRpcClient client = createClient(false);
 
   private final ListAppender<ILoggingEvent> appender = new ListAppender<>();
 
@@ -192,9 +209,23 @@ class SonarLintCliRpcClientTest {
     assertEquals(ANALYSIS_PROPERTIES, client.getInferredAnalysisProperties(null).join().getProperties());
   }
 
+  @ParameterizedTest
+  @CsvSource({
+      "false, ERROR",
+      "true, WARN"
+  })
+  void checkServerTrusted(boolean trustServerCertificate, String expectedLevel) {
+    var params = new CheckServerTrustedParams(List.of(new X509CertificateDto(CERTIFICATE)), "UNKNOWN");
+    assertEquals(trustServerCertificate, createClient(trustServerCertificate).checkServerTrusted(params).join().isTrusted());
+    assertEquals(1, appender.list.size());
+    assertEquals(expectedLevel, appender.list.getFirst().getLevel().toString());
+    assertTrue(appender.list.getFirst().getFormattedMessage().endsWith("Subject: CN=localhost, issuer: CN=localhost"));
+  }
+
   @Test
-  void checkServerTrusted() {
-    assertTrue(client.checkServerTrusted(null).join().isTrusted());
+  void checkServerTrustedInvalidCertificate() {
+    var params = new CheckServerTrustedParams(List.of(new X509CertificateDto("invalid")), "UNKNOWN");
+    assertThrows(SonarLintException.class, () -> client.checkServerTrusted(params));
   }
 
   @Test
@@ -242,6 +273,10 @@ class SonarLintCliRpcClientTest {
         c -> c.noBindingSuggestionFound(null),
         c -> c.getFileExclusions(null)
     );
+  }
+
+  private SonarLintCliRpcClient createClient(boolean trustServerCertificate) {
+    return new SonarLintCliRpcClient(BASE_DIR, TOKEN, ANALYSIS_PROPERTIES, trustServerCertificate);
   }
 
   private LogParams createLogParams(LogLevel level, String message, String stackTrace) {

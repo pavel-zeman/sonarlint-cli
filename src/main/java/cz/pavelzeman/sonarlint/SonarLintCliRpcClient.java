@@ -1,7 +1,12 @@
 package cz.pavelzeman.sonarlint;
 
+import java.io.ByteArrayInputStream;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.security.cert.CertificateException;
+import java.security.cert.CertificateFactory;
+import java.security.cert.X509Certificate;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -90,10 +95,14 @@ public class SonarLintCliRpcClient implements SonarLintRpcClient, LogOutput {
   /** Properties passed to the analyzers. They have precedence over the server configuration. */
   private final Map<String, String> otherProperties;
 
-  public SonarLintCliRpcClient(String projectBaseDir, String token, Map<String, String> otherProperties) {
+  /** Whether to accept a server certificate, which is not trusted. */
+  private final boolean trustServerCertificate;
+
+  public SonarLintCliRpcClient(String projectBaseDir, String token, Map<String, String> otherProperties, boolean trustServerCertificate) {
     this.projectBaseDir = projectBaseDir;
     this.token = token;
     this.otherProperties = otherProperties;
+    this.trustServerCertificate = trustServerCertificate;
   }
 
   public Map<URI, Collection<RaisedFindingDto>> getIssues() {
@@ -312,9 +321,30 @@ public class SonarLintCliRpcClient implements SonarLintRpcClient, LogOutput {
     throw new UnsupportedOperationException();
   }
 
+  /**
+   * Called by the engine for each server certificate, which is not trusted yet. IDEs ask the user in this case, but the command line tool must not trust such a certificate on its own,
+   * because the token could be sent to an attacker. The certificate is accepted only if the user explicitly requires it by {@link CommandLineArguments#TRUST_SERVER_CERTIFICATE_OPTION}.
+   */
   @Override
   public CompletableFuture<CheckServerTrustedResponse> checkServerTrusted(CheckServerTrustedParams params) {
-    return getCompletedFuture(new CheckServerTrustedResponse(true));
+    // The chain starts with the certificate of the server
+    var certificate = parseCertificate(params.getChain().getFirst().getPem());
+    var subject = certificate.getSubjectX500Principal();
+    var issuer = certificate.getIssuerX500Principal();
+    if (trustServerCertificate) {
+      logger.warn("Server certificate is not trusted, but it is accepted because of the {} option. Subject: {}, issuer: {}", CommandLineArguments.TRUST_SERVER_CERTIFICATE_OPTION, subject, issuer);
+    } else {
+      logger.error("Server certificate is not trusted, see the documentation for the options to trust it. Subject: {}, issuer: {}", subject, issuer);
+    }
+    return getCompletedFuture(new CheckServerTrustedResponse(trustServerCertificate));
+  }
+
+  private X509Certificate parseCertificate(String pem) {
+    try {
+      return (X509Certificate) CertificateFactory.getInstance("X.509").generateCertificate(new ByteArrayInputStream(pem.getBytes(StandardCharsets.UTF_8)));
+    } catch (CertificateException e) {
+      throw new SonarLintException("Error when parsing server certificate", e);
+    }
   }
 
   @Override

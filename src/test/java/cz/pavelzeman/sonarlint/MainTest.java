@@ -1,6 +1,8 @@
 package cz.pavelzeman.sonarlint;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.JsonElement;
@@ -11,16 +13,23 @@ import java.lang.management.ManagementFactory;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.KeyStore;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import javax.net.ssl.KeyManagerFactory;
+import javax.net.ssl.SSLContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.sonarsource.sonarlint.core.http.ssl.CertificateStore;
 import org.sonarsource.sonarlint.core.rpc.protocol.common.IssueSeverity;
 
 /**
@@ -35,6 +44,13 @@ class MainTest {
   /** Longer than the timeout of the configuration synchronization, so that its error is visible in the output. */
   private static final int TIMEOUT_MINUTES = 3;
 
+  private static final String KEY_STORE_PASSWORD = "password";
+
+  private static final String KEY_ALIAS = "server";
+
+  /** Trust store shared with IDEs relative to the home directory. The engine stores accepted certificates to it by default. */
+  private static final String IDE_TRUST_STORE = ".sonarlint/ssl/truststore.p12";
+
   @TempDir
   private Path directory;
 
@@ -43,6 +59,9 @@ class MainTest {
   private Path propertiesFile;
 
   private final Properties properties = new Properties();
+
+  /** Additional JVM arguments of the application. */
+  private final List<String> jvmArguments = new ArrayList<>();
 
   private SonarQubeServer server;
 
@@ -148,8 +167,81 @@ class MainTest {
   }
 
   @Test
+  void runWithUnavailableServer() throws Exception {
+    server.close();
+    assertFailure("Error when connecting to " + server.getUrl(), propertiesFile.toString());
+  }
+
+  @Test
+  void runWithUntrustedCertificate() throws Exception {
+    try (var httpsServer = new SonarQubeServer(createSslContext(createKeyStore("localhost", "-1d", 90)))) {
+      properties.setProperty("sonar.host.url", httpsServer.getUrl());
+      var result = run(Map.of(), propertiesFile.toString());
+      assertEquals(1, result.exitCode(), result.error());
+      assertTrue(result.error().contains("Server certificate is not trusted"), result.error());
+      assertTrue(result.error().contains("Subject: CN=localhost, issuer: CN=localhost"), result.error());
+      assertTrue(result.error().contains("Error when connecting to " + httpsServer.getUrl()), result.error());
+      // The token must not be sent to an untrusted server
+      assertEquals(Set.of(), httpsServer.getAuthorizations());
+      assertFalse(Files.exists(directory.resolve(IDE_TRUST_STORE)));
+    }
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+      "localhost, -1d, 90",
+      "localhost, -90d, 30", // Expired certificate
+      "example.com, -1d, 90" // Certificate of a different server
+  })
+  void runWithTrustServerCertificate(String certificateHost, String startDate, int validityDays) throws Exception {
+    var temporaryDirectory = Files.createDirectory(directory.resolve("tmp"));
+    jvmArguments.add("-Djava.io.tmpdir=" + temporaryDirectory);
+    try (var httpsServer = new SonarQubeServer(createSslContext(createKeyStore(certificateHost, startDate, validityDays)))) {
+      properties.setProperty("sonar.host.url", httpsServer.getUrl());
+      var result = run(Map.of(), CommandLineArguments.TRUST_SERVER_CERTIFICATE_OPTION, propertiesFile.toString());
+      assertEquals(0, result.exitCode(), result.error());
+      assertTrue(result.error().contains("Subject: CN=" + certificateHost + ", issuer: CN=" + certificateHost), result.error());
+      assertEquals(Set.of("Bearer " + TOKEN), httpsServer.getAuthorizations());
+      // The accepted certificate is valid only for this run
+      assertFalse(Files.exists(directory.resolve(IDE_TRUST_STORE)));
+      try (var files = Files.list(temporaryDirectory)) {
+        assertEquals(List.of(), files.filter(file -> file.getFileName().toString().startsWith("sonarlint-cli")).toList());
+      }
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void runWithTrustServerCertificateAndIdeTrustStore(boolean trustedByIde) throws Exception {
+    var serverKeyStore = createKeyStore("localhost", "-1d", 90);
+    var ideTrustStore = createIdeTrustStore(trustedByIde ? serverKeyStore : createKeyStore("example.com", "-1d", 90));
+    var ideTrustStoreContent = Files.readAllBytes(ideTrustStore);
+    try (var httpsServer = new SonarQubeServer(createSslContext(serverKeyStore))) {
+      properties.setProperty("sonar.host.url", httpsServer.getUrl());
+      var result = run(Map.of(), CommandLineArguments.TRUST_SERVER_CERTIFICATE_OPTION, propertiesFile.toString());
+      assertEquals(0, result.exitCode(), result.error());
+      // There is no warning about a certificate, which would be trusted also without the option
+      assertEquals(!trustedByIde, result.error().contains("Server certificate is not trusted"), result.error());
+      assertArrayEquals(ideTrustStoreContent, Files.readAllBytes(ideTrustStore));
+    }
+  }
+
+  @Test
+  void runWithTrustedCertificate() throws Exception {
+    var keyStore = createKeyStore("localhost", "-1d", 90);
+    jvmArguments.add("-Djavax.net.ssl.trustStore=" + keyStore);
+    jvmArguments.add("-Djavax.net.ssl.trustStorePassword=" + KEY_STORE_PASSWORD);
+    try (var httpsServer = new SonarQubeServer(createSslContext(keyStore))) {
+      properties.setProperty("sonar.host.url", httpsServer.getUrl());
+      var result = run(Map.of(), propertiesFile.toString());
+      assertEquals(0, result.exitCode(), result.error());
+      assertEquals(Set.of("Bearer " + TOKEN), httpsServer.getAuthorizations());
+    }
+  }
+
+  @Test
   void runWithInvalidArguments() throws Exception {
-    assertFailure("[--reporter=<json|teamcity>] [--output=<path to output file>] [--fail-on=<info|minor|major|critical|blocker>] <path to sonar-project.properties>");
+    assertFailure("[--reporter=<json|teamcity>] [--output=<path to output file>] [--fail-on=<info|minor|major|critical|blocker>] [--trust-server-certificate] <path to sonar-project.properties>");
   }
 
   @Test
@@ -168,6 +260,52 @@ class MainTest {
     var file = projectDirectory.resolve(path);
     Files.createDirectories(file.getParent());
     Files.writeString(file, "<root/>\n");
+  }
+
+  /**
+   * Creates a key store with a self-signed certificate. There is no public Java API to create certificates, so the tool provided by the JDK is used.
+   *
+   * @param host host name of the server, which the certificate is issued for
+   * @param startDate start of the certificate validity in the keytool format
+   * @param validityDays length of the certificate validity
+   * @return path to the key store
+   */
+  private Path createKeyStore(String host, String startDate, int validityDays) throws IOException, InterruptedException {
+    var keyStore = directory.resolve(host + ".p12");
+    var process = new ProcessBuilder(
+        Path.of(System.getProperty("java.home"), "bin", "keytool").toString(),
+        "-genkeypair", "-alias", KEY_ALIAS, "-keyalg", "EC", "-dname", "CN=" + host, "-ext", "SAN=dns:" + host,
+        "-startdate", startDate, "-validity", String.valueOf(validityDays), "-storetype", "PKCS12", "-keystore", keyStore.toString(), "-storepass", KEY_STORE_PASSWORD
+    ).redirectErrorStream(true).redirectOutput(directory.resolve("keytool.log").toFile()).start();
+    assertEquals(0, process.waitFor(), () -> "Error when creating key store, see " + directory.resolve("keytool.log"));
+    return keyStore;
+  }
+
+  /**
+   * Creates the trust store shared with IDEs.
+   *
+   * @param keyStorePath path to the key store with the only trusted certificate
+   * @return path to the trust store
+   */
+  private Path createIdeTrustStore(Path keyStorePath) throws Exception {
+    var trustStore = KeyStore.getInstance(CertificateStore.DEFAULT_STORE_TYPE);
+    trustStore.load(null, null);
+    trustStore.setCertificateEntry(KEY_ALIAS, KeyStore.getInstance(keyStorePath.toFile(), KEY_STORE_PASSWORD.toCharArray()).getCertificate(KEY_ALIAS));
+    var trustStorePath = directory.resolve(IDE_TRUST_STORE);
+    Files.createDirectories(trustStorePath.getParent());
+    try (var output = Files.newOutputStream(trustStorePath)) {
+      trustStore.store(output, CertificateStore.DEFAULT_PASSWORD.toCharArray());
+    }
+    return trustStorePath;
+  }
+
+  private SSLContext createSslContext(Path keyStorePath) throws Exception {
+    var keyStore = KeyStore.getInstance(keyStorePath.toFile(), KEY_STORE_PASSWORD.toCharArray());
+    var keyManagerFactory = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
+    keyManagerFactory.init(keyStore, KEY_STORE_PASSWORD.toCharArray());
+    var sslContext = SSLContext.getInstance("TLS");
+    sslContext.init(keyManagerFactory.getKeyManagers(), null, null);
+    return sslContext;
   }
 
   private void assertFailure(String expectedError, String... args) throws Exception {
@@ -228,6 +366,7 @@ class MainTest {
     command.add("-Duser.home=" + directory);
     // The engine downloads analyzers missing on the server (e.g. C/C++) from the internet. The local server rejects these requests.
     command.add("-Dsonarlint.ondemand.url=" + server.getUrl());
+    command.addAll(jvmArguments);
     command.add("-cp");
     command.add(System.getProperty("java.class.path"));
     command.add(Main.class.getName());

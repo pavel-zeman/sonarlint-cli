@@ -71,10 +71,22 @@ If there is a conflict, i.e. a property value is set in multiple ways, the prece
 3. Properties file
 
 
+### Server certificate
+If the server uses HTTPS, its certificate must be trusted. Otherwise, the tool fails and does not send the token to the server. The tool trusts the following certificates:
+- Certificates trusted by Java. If your server uses a private certificate authority, add its certificate to a trust store and use the standard Java system properties, e.g. `java -Djavax.net.ssl.trustStore=truststore.p12 -Djavax.net.ssl.trustStorePassword=... -jar ...`.
+- Certificates trusted by the operating system. On Linux and macOS, they are used automatically. On Windows, use `-Djavax.net.ssl.trustStoreType=Windows-ROOT`, which replaces the certificates trusted by Java.
+- Certificates, which you have accepted in an IDE with the SonarQube for IDE (SonarLint) plugin. They are stored in the `.sonarlint/ssl/truststore.p12` file in the user's home directory.
+
+If you cannot use any of these options, use the `--trust-server-certificate` option. The tool then accepts any server certificate, including a self-signed or an expired one or one issued for a different host name. If the certificate is not trusted according to the list above, the tool logs a warning with its subject and issuer. The certificate is accepted only for the current run and it is not added to the `truststore.p12` file mentioned above.
+
+**Warning:** With this option, the tool does not verify the identity of the server. An attacker who controls the network can read the token and change the downloaded analyzers, which the tool runs. Use the option only in a network that you trust.
+
+Version 1.1.0 and older versions trust all certificates and add them to the `truststore.p12` file mentioned above. If you have used such a version, check the file and remove the certificates, which you do not trust.
+
 ## Usage
 The tool is distributed as a single JAR file, which can be run as follows:
 ```sh
-java -jar sonarlint-cli-<version>.jar [--reporter=<json|teamcity>] [--output=<path to output file>] [--fail-on=<severity>] <path to properties file>
+java -jar sonarlint-cli-<version>.jar [--reporter=<json|teamcity>] [--output=<path to output file>] [--fail-on=<severity>] [--trust-server-certificate] <path to properties file>
 ```
 
 Example:

@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import com.google.protobuf.MessageLite;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import com.sun.net.httpserver.HttpsConfigurator;
+import com.sun.net.httpserver.HttpsServer;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.InetAddress;
@@ -20,6 +22,7 @@ import java.util.jar.Attributes;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 import java.util.jar.Manifest;
+import javax.net.ssl.SSLContext;
 import org.sonarsource.sonarlint.core.serverapi.proto.sonarqube.ws.Common;
 import org.sonarsource.sonarlint.core.serverapi.proto.sonarqube.ws.Hotspots;
 import org.sonarsource.sonarlint.core.serverapi.proto.sonarqube.ws.Issues;
@@ -29,7 +32,7 @@ import org.sonarsource.sonarlint.core.serverapi.proto.sonarqube.ws.Rules;
 import org.sonarsource.sonarlint.core.serverapi.proto.sonarqube.ws.Settings;
 
 /**
- * Local HTTP server simulating the part of the SonarQube API, which is necessary to synchronize and analyze a project. It provides {@link AnalyzerPlugin} as the only analyzer.
+ * Local HTTP or HTTPS server simulating the part of the SonarQube API, which is necessary to synchronize and analyze a project. It provides {@link AnalyzerPlugin} as the only analyzer.
  */
 class SonarQubeServer implements AutoCloseable {
 
@@ -48,14 +51,34 @@ class SonarQubeServer implements AutoCloseable {
   private final Set<String> authorizations = ConcurrentHashMap.newKeySet();
 
   SonarQubeServer() throws IOException {
+    this(HttpServer.create());
+  }
+
+  /**
+   * Creates a server using HTTPS.
+   *
+   * @param sslContext context with the server certificate
+   */
+  SonarQubeServer(SSLContext sslContext) throws IOException {
+    this(createHttpsServer(sslContext));
+  }
+
+  private SonarQubeServer(HttpServer server) throws IOException {
+    this.server = server;
     plugin = createPlugin();
-    server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+    server.bind(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
     server.createContext("/", this::handle);
     server.start();
   }
 
+  private static HttpServer createHttpsServer(SSLContext sslContext) throws IOException {
+    var server = HttpsServer.create();
+    server.setHttpsConfigurator(new HttpsConfigurator(sslContext));
+    return server;
+  }
+
   String getUrl() {
-    return "http://localhost:" + server.getAddress().getPort();
+    return (server instanceof HttpsServer ? "https" : "http") + "://localhost:" + server.getAddress().getPort();
   }
 
   Set<String> getAuthorizations() {
@@ -92,6 +115,7 @@ class SonarQubeServer implements AutoCloseable {
   private byte[] createResponse(String path) throws IOException {
     return switch (path) {
       case "/api/system/status" -> toBytes("{\"id\": \"test\", \"version\": \"2025.4\", \"status\": \"UP\"}");
+      case "/api/authentication/validate" -> toBytes("{\"valid\": true}");
       case "/api/features/list" -> toBytes("[]");
       case "/api/plugins/installed" -> toBytes("""
           {"plugins": [{"key": "%s", "hash": "%s", "filename": "plugin.jar", "sonarLintSupported": true}]}
