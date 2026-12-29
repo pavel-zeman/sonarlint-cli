@@ -32,6 +32,20 @@ Create a properties file (e.g. `sonar-project.properties`) with the following pr
 | `sonar.tests`              | Comma-separated list of test directories relative to `sonar.projectBaseDir`   | No                  | Empty (no test sources)   |
 | `sonar.log.level`          | Log level (one of `TRACE`, `DEBUG`, `INFO`, `WARN`, `ERROR`, `OFF`)           | No                  | INFO                      |
 
+Any other property with the `sonar.` prefix is passed to the analyzers and has precedence over the value from the server. Examples:
+
+| Property                                                 | Description                                                                      |
+|----------------------------------------------------------|----------------------------------------------------------------------------------|
+| `sonar.java.binaries`, `sonar.java.test.binaries`        | Comma-separated list of directories with compiled classes (main and test)        |
+| `sonar.java.libraries`, `sonar.java.test.libraries`      | Comma-separated list of JAR files used by the code (main and test)               |
+| `sonar.exclusions`, `sonar.inclusions`                   | Comma-separated list of file patterns relative to each source directory          |
+
+For Java projects, set the `sonar.java.*` properties above. Without them, the analyzer does not know all types, so it can miss issues or report incorrect ones.
+
+The file patterns can only limit the set of analyzed files. Files excluded by the server configuration are always excluded.
+
+The deprecated credentials `sonar.login` and `sonar.password` are ignored.
+
 All lines starting with `#` are treated as comments and ignored.
 
 Sample properties file is as follows:
@@ -49,7 +63,7 @@ sonar.tests=test
 
 Alternatively, all properties can be also set in one of the following ways:
 - Java system properties - use the property names from the table above when starting Java, e.g. `-Dsonar.host.url=...`
-- Environment variables - in this case, the property names must be in upper case with dots replaced by underscores, e.g. `SONAR_HOST_URL=...`
+- Environment variables - in this case, the property names must be in upper case with dots replaced by underscores, e.g. `SONAR_HOST_URL=...`. If a property name contains upper case letters and the property is not listed in the first table above, the environment variable works only if the property is also set in the properties file or as a Java system property, because the variable name does not preserve the case.
 
 If there is a conflict, i.e. a property value is set in multiple ways, the precedence is as follows (from highest to lowest):
 1. Java system properties
@@ -153,7 +167,7 @@ If you delete the cache directory, it will be automatically recreated on the nex
 - VB.NET analysis is currently not supported, because the SonarLint library fails during startup, when VB.NET is enabled
 - When started for the first time (or after deleting the local configuration cache), the tool needs to download analyzer binaries from the server, which may take some time depending especially on network connectivity.
 If it does not finish within reasonable time (currently 2 minutes), the tool fails with a timeout error. In such case, you can simply re-run the tool, which will continue downloading the remaining binaries.
-- Only the configuration properties listed above are supported. All other properties (e.g. source file exclusions) need to be configured in the SonarQube/SonarCloud project configuration.
+- Properties not listed in the first table in [Configuration](#configuration) are only passed to the analyzers. Properties processed by the official scanner or by the server (e.g. `sonar.qualitygate.wait`) have no effect.
 
 ## License
 Licensed under the [GNU LGPL v3](LICENSE.txt).

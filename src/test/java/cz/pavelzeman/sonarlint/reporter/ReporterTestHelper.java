@@ -49,7 +49,7 @@ class ReporterTestHelper {
   static final URI FILE_URI = BASE_DIR.resolve(FILE).toUri();
 
   static final Configuration CONFIGURATION =
-      new Configuration("http://localhost", "token", null, "project", new String[] {"."}, null, BASE_DIR.toString(), Level.INFO);
+      new Configuration("http://localhost", "token", null, "project", new String[] {"."}, null, BASE_DIR.toString(), Level.INFO, Map.of());
 
   /**
    * Contains one file with an issue in the standard mode and an issue in the MQR mode, which is related to the whole file.

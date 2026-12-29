@@ -3,7 +3,14 @@ package cz.pavelzeman.sonarlint;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Properties;
+import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.sonarsource.sonarlint.core.commons.log.LogOutput.Level;
 import org.springframework.util.StringUtils;
 
@@ -19,9 +26,15 @@ import org.springframework.util.StringUtils;
  * @param tests directories with test files
  * @param projectBaseDir project base directory
  * @param logLevel log level
+ * @param otherProperties all other properties indexed by their full names, which are passed to the analyzers
  */
 @SuppressWarnings("java:S6218") // No need to override equals and hashCode, because this is just a "POJO" and is not used in any hash-like structures
-public record Configuration(String host, String token, String organization, String projectKey, String[] sources, String[] tests, String projectBaseDir, Level logLevel) {
+public record Configuration(String host, String token, String organization, String projectKey, String[] sources, String[] tests, String projectBaseDir, Level logLevel,
+                            Map<String, String> otherProperties) {
+
+  private static final String PROPERTY_PREFIX = "sonar.";
+
+  private static final String ENVIRONMENT_VARIABLE_PREFIX = "SONAR_";
 
   /**
    * Creates configuration object from given properties.
@@ -53,7 +66,8 @@ public record Configuration(String host, String token, String organization, Stri
         sourceDirs,
         parseSources(getProperty(properties, PropertyNames.TESTS, false)),
         projectBaseDir,
-        logLevel
+        logLevel,
+        getOtherProperties(properties)
     );
   }
 
@@ -77,7 +91,7 @@ public record Configuration(String host, String token, String organization, Stri
    * @return Corresponding environment variable name.
    */
   private static String propertyKeyToEnvironmentVariable(String property) {
-    return property.toUpperCase().replace('.', '_');
+    return property.toUpperCase(Locale.ROOT).replace('.', '_');
   }
 
 
@@ -90,7 +104,7 @@ public record Configuration(String host, String token, String organization, Stri
    * @return Property value.
    */
   private static String getProperty(Properties properties, String property, boolean required) {
-    var key = "sonar." + property;
+    var key = PROPERTY_PREFIX + property;
     var value = System.getProperty(key);
     if (value == null) {
       value = System.getenv(propertyKeyToEnvironmentVariable(key));
@@ -105,6 +119,37 @@ public record Configuration(String host, String token, String organization, Stri
       throw new IllegalArgumentException("Missing value of " + key + " property");
     }
     return value;
+  }
+
+  /**
+   * Gets all properties, which are not processed by this tool, from system properties, environment variables and given properties. The precedence is the same as in {@link #getProperty}.
+   *
+   * @param properties properties file
+   * @return Property values indexed by full property names.
+   */
+  private static Map<String, String> getOtherProperties(Properties properties) {
+    var names = Stream.of(properties, System.getProperties())
+        .flatMap(source -> source.stringPropertyNames().stream())
+        .filter(key -> key.startsWith(PROPERTY_PREFIX))
+        .map(key -> key.substring(PROPERTY_PREFIX.length()))
+        .collect(Collectors.toCollection(HashSet::new));
+    names.addAll(PropertyNames.NOT_PASSED_TO_ANALYZERS);
+    // An environment variable does not preserve the case of the property name, so the name is derived from it only if the property is not known from another source
+    var knownVariables = names.stream().map(name -> propertyKeyToEnvironmentVariable(PROPERTY_PREFIX + name)).collect(Collectors.toSet());
+    System.getenv().keySet().stream()
+        .filter(variable -> variable.startsWith(ENVIRONMENT_VARIABLE_PREFIX) && !knownVariables.contains(variable))
+        .map(variable -> variable.substring(ENVIRONMENT_VARIABLE_PREFIX.length()).toLowerCase(Locale.ROOT).replace('_', '.'))
+        .forEach(names::add);
+    names.removeAll(PropertyNames.NOT_PASSED_TO_ANALYZERS);
+
+    var result = new HashMap<String, String>();
+    for (var name : names) {
+      var value = getProperty(properties, name, false);
+      if (value != null) {
+        result.put(PROPERTY_PREFIX + name, value);
+      }
+    }
+    return Map.copyOf(result);
   }
 
   private static String getAbsolutePath(String path) {
@@ -128,5 +173,8 @@ public record Configuration(String host, String token, String organization, Stri
     public static final String PROJECT_BASE_DIR = "projectBaseDir";
     public static final String LOG_LEVEL = "log.level";
     public static final String ORGANIZATION = "organization";
+
+    /** Properties processed by this tool and credentials (including the deprecated ones), which the analyzers do not need and which could be logged. */
+    public static final Set<String> NOT_PASSED_TO_ANALYZERS = Set.of(HOST, TOKEN, PROJECT_KEY, SOURCES, TESTS, PROJECT_BASE_DIR, LOG_LEVEL, ORGANIZATION, "login", "password");
   }
 }

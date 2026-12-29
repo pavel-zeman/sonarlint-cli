@@ -23,6 +23,11 @@ public class AnalyzerPlugin implements Plugin {
 
   static final String MESSAGE = "Test issue";
 
+  /** Properties, whose values are appended to the message. */
+  static final String FIRST_PROPERTY = "sonar.test.firstProperty";
+
+  static final String SECOND_PROPERTY = "sonar.test.second";
+
   @Override
   public void define(Context context) {
     context.addExtensions(TestRulesDefinition.class, TestSensor.class);
@@ -53,10 +58,12 @@ public class AnalyzerPlugin implements Plugin {
 
     @Override
     public void execute(SensorContext context) {
+      var configuration = context.config();
+      var message = MESSAGE + configuration.get(FIRST_PROPERTY).orElse("") + configuration.get(SECOND_PROPERTY).orElse("");
       var fileSystem = context.fileSystem();
       for (var file : fileSystem.inputFiles(fileSystem.predicates().hasLanguage(LANGUAGE))) {
         var issue = context.newIssue().forRule(RuleKey.of(LANGUAGE, RULE));
-        issue.at(issue.newLocation().on(file).at(file.selectLine(1)).message(MESSAGE)).save();
+        issue.at(issue.newLocation().on(file).at(file.selectLine(1)).message(message)).save();
       }
     }
   }

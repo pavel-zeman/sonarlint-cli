@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -59,7 +60,7 @@ public class Main {
 
   private final List<ClientFileDto> inputFiles = new ArrayList<>();
 
-  /** Exclusion filters from server configuration. */
+  /** Exclusion filters from server and local configuration. */
   private ServerFileExclusions exclusionFilters;
 
   /** Blacklist of backend capabilities. It contains all items, which are not needed for CLI usage. */
@@ -190,13 +191,16 @@ public class Main {
   }
 
   /**
-   * Prepares exclusion filters based on server configuration.
+   * Prepares exclusion filters based on server and local configuration. The engine always applies the filters from the server configuration again,
+   * so the local configuration can only exclude additional files.
    */
   private void prepareExclusionFilters() {
     var storageService = initializer.getInitializedApplicationContext().getBean(StorageService.class);
     var analyzerStorage = storageService.connection(getConnectionId()).project(configuration.projectKey()).analyzerConfiguration();
     var analyzerConfig = analyzerStorage.read();
-    var settings = new MapSettings(analyzerConfig.getSettings());
+    var properties = new HashMap<>(analyzerConfig.getSettings());
+    properties.putAll(configuration.otherProperties());
+    var settings = new MapSettings(properties);
     exclusionFilters = new ServerFileExclusions(settings.asConfig());
     exclusionFilters.prepare();
   }
@@ -333,7 +337,7 @@ public class Main {
     // Standard output must contain only the report. Logs go to standard error output (see logback.xml), but libraries can also write to standard output directly, so it is redirected.
     System.setOut(System.err);
     parseConfiguration(arguments.configurationFile());
-    client = new SonarLintCliRpcClient(configuration.projectBaseDir(), configuration.token());
+    client = new SonarLintCliRpcClient(configuration.projectBaseDir(), configuration.token(), configuration.otherProperties());
     initializeLogging();
     synchronizeConfiguration();
     getInputFiles();

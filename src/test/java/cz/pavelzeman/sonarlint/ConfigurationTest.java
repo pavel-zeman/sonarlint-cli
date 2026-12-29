@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Properties;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -31,6 +32,8 @@ class ConfigurationTest {
   private static final String PROJECT_BASE_DIR = "sonar.projectBaseDir";
   private static final String LOG_LEVEL = "sonar.log.level";
 
+  private static final String JAVA_BINARIES = "sonar.java.binaries";
+
   private final Properties properties = new Properties();
 
   /** Contains the required properties only. */
@@ -44,6 +47,7 @@ class ConfigurationTest {
   @AfterEach
   void tearDown() {
     System.clearProperty(HOST);
+    System.clearProperty(JAVA_BINARIES);
   }
 
   @Test
@@ -104,6 +108,18 @@ class ConfigurationTest {
     var host = "http://system";
     System.setProperty(HOST, host);
     assertEquals(host, Configuration.create(properties).host());
+  }
+
+  @Test
+  void createWithOtherProperties() {
+    properties.setProperty(JAVA_BINARIES, "file");
+    properties.setProperty("sonar.customProperty", "custom");
+    // Blank values, credentials and properties without the prefix are ignored
+    properties.setProperty("sonar.java.libraries", " ");
+    properties.setProperty("sonar.password", "password");
+    properties.setProperty("other", "other");
+    System.setProperty(JAVA_BINARIES, "system");
+    assertEquals(Map.of(JAVA_BINARIES, "system", "sonar.customProperty", "custom"), Configuration.create(properties).otherProperties());
   }
 
   private void assertMissingProperty(String key) {

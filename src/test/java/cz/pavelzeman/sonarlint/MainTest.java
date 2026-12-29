@@ -3,6 +3,7 @@ package cz.pavelzeman.sonarlint;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.google.gson.JsonElement;
 import com.google.gson.JsonParser;
 import cz.pavelzeman.sonarlint.reporter.ReporterType;
 import java.io.IOException;
@@ -105,6 +106,23 @@ class MainTest {
     assertTrue(result.error().contains("Total issues: 2"), result.error());
     // The environment variable has precedence over the properties file
     assertEquals(Set.of("Bearer " + environmentToken), server.getAuthorizations());
+  }
+
+  @Test
+  void runWithOtherProperties() throws Exception {
+    createFile("src/nested/c.xml");
+    // The local exclusions are used in addition to the exclusions from the server
+    properties.setProperty("sonar.exclusions", "**/c.xml");
+    properties.setProperty(AnalyzerPlugin.FIRST_PROPERTY, "file");
+    // The first variable overrides the property with a case-sensitive name from the file, the second one is set only in the environment
+    var environment = Map.of("SONAR_TEST_FIRSTPROPERTY", "First", "SONAR_TEST_SECOND", "Second");
+    downloadAnalyzer(environment);
+    var result = run(environment, propertiesFile.toString());
+    assertEquals(0, result.exitCode(), result.error());
+    var files = JsonParser.parseString(result.output()).getAsJsonObject().getAsJsonArray("files").asList().stream().map(JsonElement::getAsJsonObject).toList();
+    assertEquals(List.of("src/a.xml"), files.stream().map(file -> file.get("path").getAsString()).toList());
+    var messages = files.stream().flatMap(file -> file.getAsJsonArray("issues").asList().stream()).map(issue -> issue.getAsJsonObject().get("message").getAsString()).toList();
+    assertEquals(List.of(AnalyzerPlugin.MESSAGE + "FirstSecond"), messages);
   }
 
   @Test

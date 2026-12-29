@@ -87,9 +87,13 @@ public class SonarLintCliRpcClient implements SonarLintRpcClient, LogOutput {
 
   private final String token;
 
-  public SonarLintCliRpcClient(String projectBaseDir, String token) {
+  /** Properties passed to the analyzers. They have precedence over the server configuration. */
+  private final Map<String, String> otherProperties;
+
+  public SonarLintCliRpcClient(String projectBaseDir, String token, Map<String, String> otherProperties) {
     this.projectBaseDir = projectBaseDir;
     this.token = token;
+    this.otherProperties = otherProperties;
   }
 
   public Map<URI, Collection<RaisedFindingDto>> getIssues() {
@@ -200,7 +204,7 @@ public class SonarLintCliRpcClient implements SonarLintRpcClient, LogOutput {
 
   @Override
   public CompletableFuture<GetInferredAnalysisPropertiesResponse> getInferredAnalysisProperties(GetInferredAnalysisPropertiesParams params) {
-    return getCompletedFuture(new GetInferredAnalysisPropertiesResponse(Map.of()));
+    return getCompletedFuture(new GetInferredAnalysisPropertiesResponse(otherProperties));
   }
 
   @Override

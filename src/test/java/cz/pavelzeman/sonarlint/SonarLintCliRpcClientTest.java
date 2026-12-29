@@ -51,6 +51,8 @@ class SonarLintCliRpcClientTest {
 
   private static final String TOKEN = "token";
 
+  private static final Map<String, String> ANALYSIS_PROPERTIES = Map.of("sonar.java.binaries", "classes");
+
   private static final String SCOPE_ID = "scope";
 
   private static final String TASK_ID = "task";
@@ -64,7 +66,7 @@ class SonarLintCliRpcClientTest {
 
   private static final URI FILE_B = URI.create("file:///b.js");
 
-  private final SonarLintCliRpcClient client = new SonarLintCliRpcClient(BASE_DIR, TOKEN);
+  private final SonarLintCliRpcClient client = new SonarLintCliRpcClient(BASE_DIR, TOKEN, ANALYSIS_PROPERTIES);
 
   private final ListAppender<ILoggingEvent> appender = new ListAppender<>();
 
@@ -187,7 +189,7 @@ class SonarLintCliRpcClientTest {
 
   @Test
   void getInferredAnalysisProperties() {
-    assertEquals(Map.of(), client.getInferredAnalysisProperties(null).join().getProperties());
+    assertEquals(ANALYSIS_PROPERTIES, client.getInferredAnalysisProperties(null).join().getProperties());
   }
 
   @Test
