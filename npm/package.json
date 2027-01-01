@@ -1,6 +1,6 @@
 {
   "name": "sonarlint-cli",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Runs SonarLint analysis from the command line with the configuration from SonarQube or SonarCloud. Not an official SonarSource product.",
   "keywords": [
     "sonarlint",
@@ -18,13 +18,13 @@
   },
   "devDependencies": {
     "@types/node": "^22.20.8",
-    "@vitest/coverage-v8": "^5.0.0", 
+    "@vitest/coverage-v8": "^5.0.0",
     "eslint": "^10.0.0",
     "eslint-plugin-jsdoc": "^63.0.0",
     "eslint-plugin-prettier": "^5.0.0",
     "typescript": "^6.0.0",
     "typescript-eslint": "^8.0.0",
-    "vitest": "^5.0.0" 
+    "vitest": "^5.0.0"
   },
   "license": "LGPL-3.0-only",
   "author": "Pavel Zeman",
@@ -47,10 +47,10 @@
     "test": "vitest run --coverage -c vitest.config.ts"
   },
   "sonarlint": {
-    "cliSha256": "f251628047a40d0f8ccfc9682d751be97d40fdcb58c5d359ae061b897d5f5064"
+    "cliSha256": "b752b003c5797a64bebd0525c7aa361943c0802dfbc77dade679e0b294ec5a8e"
   },
   "prettier": {
     "printWidth": 120,
     "endOfLine": "auto"
-  } 
+  }
 }
