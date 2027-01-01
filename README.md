@@ -105,7 +105,7 @@ java -jar sonarlint-cli-<version>.jar [--reporter=<json|teamcity>] [--output=<pa
 
 Example:
 ```sh
-java -jar sonarlint-cli-1.2.0.jar --reporter=json --output=report.json sonar-project.properties
+java -jar sonarlint-cli-1.3.0.jar --reporter=json --output=report.json sonar-project.properties
 ```
 
 Identified issues are written in the format selected by the `--reporter` option:
